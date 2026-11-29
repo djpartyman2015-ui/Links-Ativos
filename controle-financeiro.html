@@ -738,20 +738,23 @@ function renderRendMensal(){
   const NM=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
   const dm=k=>k.slice(8)+'/'+k.slice(5,7);
   const cor=v=>v>=0?'var(--in)':'var(--out)', sg=v=>(v>=0?'+':'−')+brl(Math.abs(v));
-  const grid='display:grid;grid-template-columns:.9fr 1.5fr .8fr 1.3fr;gap:6px;align-items:center';
-  let html=`<div style="${grid};font-size:10px;color:var(--muted);padding:0 0 6px;border-bottom:1px solid var(--line)"><span>Mês</span><span style="text-align:right">Rendimento final</span><span style="text-align:right">%</span><span style="text-align:right">Variação no mês</span></div>`;
+  const pc=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2).replace('.',',')+'%';
+  const grid='display:grid;grid-template-columns:.9fr 1.4fr .8fr 1.5fr;gap:6px;align-items:center';
+  let html=`<div style="${grid};font-size:10px;color:var(--muted);padding:0 0 6px;border-bottom:1px solid var(--line)"><span>Mês</span><span style="text-align:right">Rendimento do mês</span><span style="text-align:right">% do mês</span><span style="text-align:right">Acumulado</span></div>`;
   html+=chaves.map((mk,j)=>{
     const arr=meses[mk], fim=arr[arr.length-1], ini=j?meses[chaves[j-1]][meses[chaves[j-1]].length-1]:arr[0];
     const dv=r2p(fim[1].rend-ini[1].rend), parcial=mk===mesAtual;
+    const baseV=+ini[1].atual||0, pm=baseV?dv/baseV*100:0;
     const sub=parcial?`parcial · até ${dm(fim[0])}`:`fechou em ${dm(fim[0])}`;
-    const base=(!j&&arr.length>1)?`<div style="font-size:9.5px;color:var(--muted);font-weight:400">desde ${dm(arr[0][0])}</div>`:'';
+    const base=(!j&&arr.length>1)?`<div style="font-size:9.5px;color:var(--muted);font-weight:400">ref. ${dm(arr[0][0])}</div>`:'';
     const p=+fim[1].pct||0;
     return `<div style="${grid};padding:9px 0;border-bottom:1px solid var(--line)">
       <div><b>${NM[+mk.slice(5,7)-1]}/${mk.slice(2,4)}</b><div style="font-size:9.5px;color:var(--muted)">${sub}</div></div>
-      <b class="num" style="text-align:right;color:${cor(fim[1].rend)}">${sg(fim[1].rend)}</b>
-      <span class="num" style="text-align:right;color:${cor(p)}">${p>=0?'+':''}${p.toFixed(2).replace('.',',')}%</span>
-      <div style="text-align:right"><b class="num" style="color:${cor(dv)}">${sg(dv)}</b>${base}</div></div>`;
+      <div style="text-align:right"><b class="num" style="color:${cor(dv)}">${sg(dv)}</b>${base}</div>
+      <span class="num" style="text-align:right;color:${cor(pm)}">${pc(pm)}</span>
+      <div style="text-align:right;font-size:11px;color:var(--muted)"><span class="num" style="color:${cor(fim[1].rend)}">${sg(fim[1].rend)}</span><div>${pc(p)}</div></div></div>`;
   }).reverse().join('');
+  html+=`<div class="blabel" style="margin-top:8px"><span>% do mês = rendimento do mês ÷ valor da carteira no dia de referência (último dia do mês anterior; no 1º mês, o 1º registro).</span></div>`;
   box.innerHTML=html;
 }
 function renderInv(){
