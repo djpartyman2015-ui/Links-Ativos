@@ -131,6 +131,13 @@
   .countdown.now .cd-num{color:var(--success); font-size:22px;}
   .countdown.today .cd-num{color:var(--ink-deep);}
   .actions{display:flex; gap:2px; flex-shrink:0;}
+  .fstrip{display:flex; gap:10px; margin-top:16px; overflow-x:auto; scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch; scrollbar-width:none;}
+  .fstrip::-webkit-scrollbar{display:none;}
+  .fthumb{flex:0 0 auto; scroll-snap-align:start; width:min(100%,380px); border-radius:16px; overflow:hidden; background:var(--surface); cursor:zoom-in; border:0; padding:0; display:flex; align-items:center; justify-content:center;}
+  .fthumb img{width:100%; height:auto; max-height:520px; object-fit:contain; display:block;}
+  .fthumb.ph{cursor:default; height:240px; animation:pulse 1.2s infinite;}
+  .fstrip:has(.fthumb + .fthumb) .fthumb{width:min(86%,380px);}
+  .fmore{flex:0 0 auto; align-self:center; font-size:12px; font-weight:700; color:var(--steel); padding:0 4px;}
   .notas{display:none; margin-top:14px; padding:14px 16px; background:var(--surface); border-radius:16px; font-size:14px; line-height:1.5; color:var(--charcoal); white-space:pre-wrap;}
   .notas.open{display:block;}
 
@@ -196,6 +203,9 @@
     .modal{padding:24px 20px; border-radius:28px;}
     .modal-actions .btn{flex:1;}
     .toolbar select{flex:1;}
+    .fstrip{margin-left:-70px;}
+    .fthumb{width:100%;}
+    .fstrip:has(.fthumb + .fthumb) .fthumb{width:88%;}
   }
 </style>
 </head>
@@ -559,11 +569,13 @@ function render(){
             <button class="btn-icon" onclick="openEdit('${e.id}')" title="Editar" aria-label="Editar"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
           </div>
         </div>
+        ${fotosIds[e.id] ? `<div class="fstrip" id="fs_${e.id}">${stripHTML(e.id)}</div>` : ''}
         ${e.notas ? `<div class="notas" id="notas_${e.id}">${escapeHtml(e.notas)}</div>` : ''}
       </div>
     </div>`;
   });
   list.innerHTML = html;
+  ensureStrips();
 }
 
 const FOTOS_BASE = "https://medicos-andrey-default-rtdb.firebaseio.com/agenda_fotos";
@@ -580,6 +592,84 @@ async function loadFotosIds(){
     fotosIds = (d && typeof d === 'object') ? d : {};
     render();
   }catch(e){}
+}
+
+// ===== fitinha de fotos visível no card =====
+let stripFull = {};   // eventId -> [{id,url}]
+let stripThumb = {};  // eventId -> [thumb dataURL]
+let stripLoading = {};
+let stripQueue = [];
+let stripActive = 0;
+
+function makeThumb(url){
+  return new Promise(resolve=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const W = 160, H = 210;
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f1f4f7'; ctx.fillRect(0,0,W,H);
+      const sc = Math.max(W/img.naturalWidth, H/img.naturalHeight);
+      const w = img.naturalWidth*sc, h = img.naturalHeight*sc;
+      ctx.drawImage(img, (W-w)/2, (H-h)/2, w, h);
+      resolve(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = ()=>resolve('');
+    img.src = url;
+  });
+}
+
+function stripHTML(id){
+  const th = stripThumb[id];
+  if(!th) return '<div class="fthumb ph"></div>';
+  return th.map((t,i)=>'<button class="fthumb" onclick="openStrip(\''+id+'\','+i+')" aria-label="Abrir foto '+(i+1)+'">'+(t ? '<img src="'+t+'" alt="">' : '')+'</button>').join('');
+}
+
+function paintStrip(id){
+  const el = document.getElementById('fs_'+id);
+  if(el) el.innerHTML = stripHTML(id);
+}
+
+async function loadStrip(id){
+  try{
+    const res = await fetch(FOTOS_BASE + '/' + id + '.json');
+    if(!res.ok) return;
+    const d = await res.json();
+    const arr = (d && typeof d === 'object')
+      ? Object.entries(d).filter(([k,v])=>typeof v === 'string').sort((a,b)=>a[0].localeCompare(b[0])).map(([pid,url])=>({id:pid,url}))
+      : [];
+    stripFull[id] = arr;
+    stripThumb[id] = [];
+    for(const f of arr) stripThumb[id].push(f.url);
+    if(!arr.length) delete fotosIds[id];
+    paintStrip(id);
+  }catch(e){}
+}
+
+function pumpStrips(){
+  while(stripActive < 2 && stripQueue.length){
+    const id = stripQueue.shift();
+    stripActive++;
+    loadStrip(id).finally(()=>{ stripActive--; delete stripLoading[id]; pumpStrips(); });
+  }
+}
+
+function ensureStrips(){
+  Object.keys(fotosIds).forEach(id=>{
+    if(!items[id] || stripThumb[id] || stripLoading[id]) return;
+    if(!document.getElementById('fs_'+id)) return;
+    stripLoading[id] = true;
+    stripQueue.push(id);
+  });
+  pumpStrips();
+}
+
+function openStrip(id, i){
+  const full = stripFull[id];
+  if(!full || !full.length) return;
+  curFotoEvent = id;
+  curFotos = full.slice();
+  openViewer(i);
 }
 
 function compressImage(file, maxDim, quality){
@@ -632,6 +722,7 @@ async function loadFotos(){
       ? Object.entries(d).filter(([k,v])=>typeof v === 'string').sort((a,b)=>a[0].localeCompare(b[0])).map(([id,url])=>({id,url}))
       : [];
     if(curFotos.length) fotosIds[curFotoEvent] = true; else delete fotosIds[curFotoEvent];
+    delete stripThumb[curFotoEvent]; delete stripFull[curFotoEvent];
     renderFotos();
   }catch(e){
     fotosMsg('Erro de conexão ao carregar as fotos.');
@@ -724,6 +815,7 @@ async function deleteFoto(){
   }
   closeViewer();
   await loadFotos();
+  render();
 }
 
 document.getElementById('fotosAdd').onclick = ()=>document.getElementById('fotosInput').click();
@@ -810,7 +902,7 @@ async function del(){
   if(!editingId) return;
   if(!confirm('Excluir este evento da agenda?')) return;
   if(fotosIds[editingId]) fetch(FOTOS_BASE + '/' + editingId + '.json', {method:'DELETE'}).catch(()=>{});
-  delete fotosIds[editingId];
+  delete fotosIds[editingId]; delete stripThumb[editingId]; delete stripFull[editingId];
   delete items[editingId];
   closeModal();
   render();
