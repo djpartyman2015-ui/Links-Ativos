@@ -575,19 +575,23 @@ function renderDash(mes){
         <td>${c}</td><td class="v">${brlc(v)}</td><td class="p">${Math.round(v/tot*100)}%</td></tr>`).join('')
     : '<tr><td class="empty">Sem despesas neste mês.</td></tr>';
 
-  const labels=[],ins=[],outs=[];
+  const labels=[],ins=[],outs=[],invs=[];
   for(let i=5;i>=0;i--){
     const d=new Date(ref.getFullYear(),ref.getMonth()-i,1), m=doMes(chave(d));
     labels.push(d.toLocaleDateString('pt-BR',{month:'short'}).replace('.',''));
-    const abm=somaAbate(m); ins.push(soma(m,'receita')-abm); outs.push(soma(m,'despesa')-abm);
+    const abm=somaAbate(m), inv=m.filter(l=>l.tipo==='despesa'&&l.cat==='Investimentos').reduce((s,l)=>s+(+l.valor||0),0);
+    ins.push(soma(m,'receita')-abm); invs.push(inv); outs.push(Math.max(0,soma(m,'despesa')-abm-inv));
   }
   desenhar('chartMes','bar',{labels,datasets:[
-    {label:'Entradas',data:ins,backgroundColor:'#0D7A62',borderRadius:4,maxBarThickness:14},
-    {label:'Saídas',data:outs,backgroundColor:'#BE4028',borderRadius:4,maxBarThickness:14}]},
-    {plugins:{legend:{position:'bottom',labels:{boxWidth:8,font:{size:10},usePointStyle:true,pointStyle:'circle'}},
-      tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${brl(c.raw)}`}}},
-     scales:{x:{grid:{display:false},ticks:{font:{size:10}}},
-             y:{ticks:{callback:v=>brlc(v),font:{size:10}},grid:{color:'#EBEFF4'}}}});
+    {label:'Entradas',data:ins,backgroundColor:'#0D7A62',borderRadius:4,maxBarThickness:14,stack:'entradas'},
+    {label:'Saídas (gastos)',data:outs,backgroundColor:'#BE4028',borderRadius:{bottomLeft:4,bottomRight:4},maxBarThickness:14,stack:'saidas'},
+    {label:'Investido',data:invs,backgroundColor:'#2F6FB5',borderRadius:{topLeft:4,topRight:4},maxBarThickness:14,stack:'saidas'}]},
+    {interaction:{mode:'index',intersect:false},
+     plugins:{legend:{position:'bottom',labels:{boxWidth:8,font:{size:10},usePointStyle:true,pointStyle:'circle'}},
+      tooltip:{callbacks:{label:c=>` ${c.dataset.label}: ${brl(c.raw)}`,
+        footer:it=>{ const s=it.filter(x=>x.dataset.stack==='saidas'); return s.length>1?'Total saídas: '+brl(s.reduce((a,x)=>a+(+x.raw||0),0)):''; }}}},
+     scales:{x:{stacked:true,grid:{display:false},ticks:{font:{size:10}}},
+             y:{stacked:true,ticks:{callback:v=>brlc(v),font:{size:10}},grid:{color:'#EBEFF4'}}}});
 
   const gasto=gastoPorCat(mes);
   const ls=Object.entries(dados.limites).sort((a,b)=>a[1].cat.localeCompare(b[1].cat,'pt-BR'));
