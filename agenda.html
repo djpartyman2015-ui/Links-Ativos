@@ -502,7 +502,7 @@ function render(){
   const previstos = arr.filter(e=>{const s=statusOf(e); return s==='previsto'||s==='andamento';});
   const esteMes = previstos.filter(e=>monthKey(e.dataInicio)===monthKey(t));
   const historico = arr.filter(e=>statusOf(e)==='concluido');
-  const proximo = previstos.slice().sort((a,b)=>a.dataInicio.localeCompare(b.dataInicio))[0];
+  const proximo = previstos.slice().sort((a,b)=>eventStartMs(a)-eventStartMs(b))[0];
 
   document.getElementById('statProximo').textContent = proximo ? proximo.titulo : '—';
   document.getElementById('statPrevistos').textContent = previstos.length;
@@ -524,7 +524,7 @@ function render(){
     sortAsc = false;
   }
 
-  arr.sort((a,b)=> sortAsc ? a.dataInicio.localeCompare(b.dataInicio) : b.dataInicio.localeCompare(a.dataInicio));
+  arr.sort((a,b)=> sortAsc ? eventStartMs(a)-eventStartMs(b) : eventStartMs(b)-eventStartMs(a));
 
   if(arr.length===0){
     list.innerHTML = `<div class="empty">
