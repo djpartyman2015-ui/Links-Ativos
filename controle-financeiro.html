@@ -130,7 +130,7 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
   background:var(--ink);color:#fff;padding:9px 16px;border-radius:22px;font-size:12.5px;z-index:60;opacity:0;transition:opacity .25s;max-width:88%;text-align:center}
 .toast.on{opacity:1}
 .chart{position:relative;height:160px}
-#chartAnoWrap{position:relative;height:220px}
+#chartAnoWrap,#chartMediaWrap{position:relative;height:220px}
 .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
 .mkt-item{background:var(--soft);border-radius:10px;padding:9px 8px;text-align:center}
 .mkt-item span{display:block;font-size:10px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.02em}
@@ -214,6 +214,11 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
     <div class="card">
       <h2>Gastos do ano por categoria<small id="anoLabel"></small></h2>
       <div id="chartAnoWrap"><canvas id="chartAno"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Gasto médio por mês<small id="mediaLabel"></small></h2>
+      <div id="chartMediaWrap"><canvas id="chartMedia"></canvas></div>
+      <div class="blabel" style="margin-top:8px"><span id="mediaNota"></span></div>
     </div>
   </section>
 
@@ -634,6 +639,33 @@ function renderAno(){
       tooltip:{callbacks:{label:c=>` ${brl(c.raw)}${tot?' ('+Math.round(c.raw/tot*100)+'%)':''}`}}},
     scales:{
       x:{max:maior*1.25||undefined,ticks:{callback:v=>brlc(v),font:{size:10}},grid:{color:'#EBEFF4'}},
+      y:{grid:{display:false},ticks:{font:{size:11}}}
+    }
+  },[plugRotulosH]);
+
+  /* gasto médio por mês (meses fechados; o mês em andamento não entra) */
+  const NM=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+  const gs=anual.filter(l=>ehGasto(l)&&l.data);
+  const mIni=gs.length?Math.min(...gs.map(l=>+l.data.slice(5,7))):1;
+  const hj=hojeLocal(), mAtual=hj.slice(0,4)===String(ano)?+hj.slice(5,7):13;
+  let mFim=mAtual===13?12:mAtual-1; if(mFim<mIni) mFim=Math.min(mIni,mAtual===13?12:mAtual);
+  const nMeses=Math.max(1,mFim-mIni+1);
+  const base=anual.filter(l=>{ const m=+l.data.slice(5,7); return m>=mIni&&m<=mFim; });
+  const medias=Object.entries(gastoPorCat(base)).filter(([,v])=>v>0).map(([c,v])=>[c,v/nMeses]).sort((a,b)=>b[1]-a[1]);
+  const mTot=medias.reduce((s,[,v])=>s+v,0), mMax=medias.length?medias[0][1]:0;
+  document.getElementById('mediaLabel').textContent = mTot? 'média '+brlc(mTot)+'/mês' : '';
+  document.getElementById('mediaNota').textContent = gs.length? `Média de ${nMeses} ${nMeses>1?'meses':'mês'} (${NM[mIni-1]}${mFim>mIni?'–'+NM[mFim-1]:''}/${String(ano).slice(2)})${mAtual!==13&&mFim<mAtual?'; o mês em andamento não entra':''}.` : 'Sem gastos neste ano.';
+  document.getElementById('chartMediaWrap').style.height = Math.max(160, medias.length*30) + 'px';
+  desenhar('chartMedia','bar',{
+    labels: medias.map(x=>x[0]),
+    datasets:[{data:medias.map(x=>x[1]), backgroundColor:CORES, borderRadius:4, maxBarThickness:20}]
+  },{
+    indexAxis:'y',
+    layout:{padding:{right:64}},
+    plugins:{legend:{display:false},
+      tooltip:{callbacks:{label:c=>` ${brl(c.raw)} por mês${mTot?' ('+Math.round(c.raw/mTot*100)+'%)':''}`}}},
+    scales:{
+      x:{max:mMax*1.25||undefined,ticks:{callback:v=>brlc(v),font:{size:10}},grid:{color:'#EBEFF4'}},
       y:{grid:{display:false},ticks:{font:{size:11}}}
     }
   },[plugRotulosH]);
