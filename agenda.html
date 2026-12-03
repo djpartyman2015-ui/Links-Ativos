@@ -419,7 +419,11 @@ function countdownText(e){
   const dd = diffDays(e.dataInicio);
   if(dd===0) return 'hoje';
   if(dd===1) return 'amanhã';
-  if(dd<7) return 'em '+dd+' dias';
+  if(dd<7){
+    const ms = Math.max(0, eventStartMs(e) - Date.now());
+    const d = Math.floor(ms/86400000), h = Math.floor((ms%86400000)/3600000);
+    return 'em ' + (d>0 ? d+(d>1?' dias':' dia') : '') + (d>0 && h>0 ? ' e ' : '') + (h>0 ? h+'h' : (d>0 ? '' : 'menos de 1h'));
+  }
   if(dd<30){ const w=Math.round(dd/7); return 'em '+w+' semana'+(w>1?'s':''); }
   if(dd<365){ const mo=Math.round(dd/30); return 'em '+mo+' mês'+(mo>1?'es':''); }
   const yr=Math.round(dd/365); return 'em '+yr+' ano'+(yr>1?'s':'');
