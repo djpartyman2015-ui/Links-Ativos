@@ -223,6 +223,7 @@
   .consulta-card .txt{ font-size:14px; line-height:1.5; white-space:pre-wrap; }
   .consulta-card .txt.empty{ color:var(--ink-muted); font-style:italic; }
   .anexos-list{ display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .anexo-item{ position:relative; width:64px; height:64px; }
   .anexo-thumb{
     width:64px; height:64px; border-radius:8px; object-fit:cover; border:1px solid var(--border); cursor:pointer;
   }
@@ -230,6 +231,11 @@
     width:64px; height:64px; border-radius:8px; border:1px solid var(--border); background:var(--teal-light);
     display:flex; align-items:center; justify-content:center; font-size:22px; cursor:pointer; text-decoration:none;
     font-family:'Inter',sans-serif; padding:0;
+  }
+  .anexo-remove{
+    position:absolute; top:-6px; right:-6px; width:20px; height:20px; border-radius:50%;
+    background:var(--rust); color:#fff; border:2px solid var(--surface); font-size:12px; line-height:1;
+    display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; font-weight:700;
   }
   .consulta-top{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
   .icon-btn{
@@ -770,11 +776,10 @@ function renderExameDetalhe(content){
   let anexosHtml = '';
   if(e.anexos && e.anexos.length){
     anexosHtml = `<div class="anexos-list">` + e.anexos.map((a,i)=>{
-      if(a.tipo && a.tipo.startsWith('image')){
-        return `<img class="anexo-thumb" src="${a.dados}" onclick="verAnexoExame('${exameView.exameId}',${i})">`;
-      } else {
-        return `<button type="button" class="anexo-pdf" onclick="abrirPDFExame('${exameView.exameId}',${i})" title="${esc(a.nome)}">📄</button>`;
-      }
+      const item = (a.tipo && a.tipo.startsWith('image'))
+        ? `<img class="anexo-thumb" src="${a.dados}" onclick="verAnexoExame('${exameView.exameId}',${i})">`
+        : `<button type="button" class="anexo-pdf" onclick="abrirPDFExame('${exameView.exameId}',${i})" title="${esc(a.nome)}">📄</button>`;
+      return `<div class="anexo-item">${item}<button type="button" class="anexo-remove" onclick="confirmarExcluirAnexoExame('${exameView.exameId}',${i})" title="Remover anexo">✕</button></div>`;
     }).join('') + `</div>`;
   }
   let html = `<div class="profile-card">
@@ -801,6 +806,26 @@ function verAnexoExame(exameId, idx){
 function abrirPDFExame(exameId, idx){
   const a = exames[exameId].anexos[idx];
   abrirBlobPDF(a.dados);
+}
+function confirmarExcluirAnexoExame(exameId, idx){
+  openModal(`
+    <h3>Remover anexo?</h3>
+    <p style="font-size:14px;color:var(--ink-muted);">O arquivo será removido deste exame. Essa ação não pode ser desfeita.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="excluirAnexoExame('${exameId}',${idx})">Remover</button>
+    </div>
+  `);
+}
+async function excluirAnexoExame(exameId, idx){
+  const e = exames[exameId];
+  const novosAnexos = (e.anexos || []).filter((a,i)=>i!==idx);
+  const updated = {...e, anexos: novosAnexos};
+  await dbPut('exames/'+exameId, updated);
+  exames[exameId] = updated;
+  closeModal();
+  render();
+  toast('Anexo removido');
 }
 function abrirBlobPDF(dataUri){
   try{
@@ -1191,11 +1216,10 @@ function consultaCardHtml(id,c){
   let anexosHtml = '';
   if(c.anexos && c.anexos.length){
     anexosHtml = `<div class="anexos-list">` + c.anexos.map((a,i)=>{
-      if(a.tipo && a.tipo.startsWith('image')){
-        return `<img class="anexo-thumb" src="${a.dados}" onclick="verAnexo('${id}',${i})">`;
-      } else {
-        return `<button type="button" class="anexo-pdf" onclick="abrirPDFConsulta('${id}',${i})" title="${esc(a.nome)}">📄</button>`;
-      }
+      const item = (a.tipo && a.tipo.startsWith('image'))
+        ? `<img class="anexo-thumb" src="${a.dados}" onclick="verAnexo('${id}',${i})">`
+        : `<button type="button" class="anexo-pdf" onclick="abrirPDFConsulta('${id}',${i})" title="${esc(a.nome)}">📄</button>`;
+      return `<div class="anexo-item">${item}<button type="button" class="anexo-remove" onclick="confirmarExcluirAnexoConsulta('${id}',${i})" title="Remover anexo">✕</button></div>`;
     }).join('') + `</div>`;
   }
   return `<div class="consulta">
@@ -1233,6 +1257,26 @@ function showImageLightbox(dataUri){
 function abrirPDFConsulta(consultaId, idx){
   const a = consultas[consultaId].anexos[idx];
   abrirBlobPDF(a.dados);
+}
+function confirmarExcluirAnexoConsulta(consultaId, idx){
+  openModal(`
+    <h3>Remover anexo?</h3>
+    <p style="font-size:14px;color:var(--ink-muted);">O arquivo será removido desta consulta. Essa ação não pode ser desfeita.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="excluirAnexoConsulta('${consultaId}',${idx})">Remover</button>
+    </div>
+  `);
+}
+async function excluirAnexoConsulta(consultaId, idx){
+  const c = consultas[consultaId];
+  const novosAnexos = (c.anexos || []).filter((a,i)=>i!==idx);
+  const updated = {...c, anexos: novosAnexos};
+  await dbPut('consultas/'+consultaId, updated);
+  consultas[consultaId] = updated;
+  closeModal();
+  render();
+  toast('Anexo removido');
 }
 
 /* ---------- esc helpers ---------- */
