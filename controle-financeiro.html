@@ -272,6 +272,15 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
       </div>
       <table class="tbl" id="tabProventos"></table>
     </div>
+    <div class="card" id="encCard" style="display:none">
+      <h2>Ativos encerrados<small>resultado realizado</small></h2>
+      <div class="mini" style="grid-template-columns:repeat(2,1fr);margin-bottom:10px">
+        <div><span>Lucro / prejuízo realizado</span><b class="num" id="enTotal">—</b></div>
+        <div><span>Rentabilidade realizada</span><b class="num" id="enPct">—</b></div>
+      </div>
+      <div id="enLista"></div>
+      <div class="blabel" style="margin-top:8px"><span id="enNota"></span></div>
+    </div>
     <div class="card">
       <h2>Panorama do mercado<small id="mktAtualizado"></small></h2>
       <div id="mktGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px">
@@ -375,7 +384,7 @@ const SEED = {
 const IGNORAR = /PAGAMENTO EFETUADO|PAGAMENTO RECEBIDO|PGTO\.? DEBITO|PAGTO|SALDO ANTERIOR|SALDO FINAL|TOTAL DA FATURA|TOTAL FATURA|LIMITE (TOTAL|DISPON)|VENCIMENTO|FATURA ANTERIOR|CREDITO ROTATIVO|DEMAIS LANCAMENTOS/i;
 const MESES = {JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
 
-let dados = {lancamentos:{},metas:{},investimentos:{},limites:{},dicionario:{},snapshots:{}};
+let dados = {lancamentos:{},metas:{},investimentos:{},limites:{},dicionario:{},snapshots:{},encerrados:{}};
 let ref = new Date(); ref.setDate(1);
 let aba='dash', charts={}, token=null, revisao=[];
 
@@ -435,8 +444,8 @@ async function api(no,metodo='GET',corpo=null,id='',retry=true){
 }
 async function carregar(){
   try{
-    const [l,m,i,li,dic,sn]=await Promise.all([api('lancamentos'),api('metas'),api('investimentos'),api('limites'),api('dicionario'),api('snapshots')]);
-    dados={lancamentos:l||{},metas:m||{},investimentos:i||{},limites:li||{},dicionario:dic||{},snapshots:sn||{}};
+    const [l,m,i,li,dic,sn,enc]=await Promise.all([api('lancamentos'),api('metas'),api('investimentos'),api('limites'),api('dicionario'),api('snapshots'),api('encerrados').catch(()=>null)]);
+    dados={lancamentos:l||{},metas:m||{},investimentos:i||{},limites:li||{},dicionario:dic||{},snapshots:sn||{},encerrados:enc||{}};
     await sincronizarProventos();
     montarFiltro(); render(); migrarDatasCompra();
     salvarSnapshot().then(()=>{ if(aba==='inv') render(); });
@@ -458,13 +467,16 @@ async function sincronizarProventos(){
 const hojeLocal=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 /* grava o "fechamento" do dia: último valor visto de aplicado/hoje/rendimento */
 async function salvarSnapshot(){
-  const ivs=Object.values(dados.investimentos);
-  if(!ivs.length) return;
+  const ivs=Object.values(dados.investimentos), RZ=realizadoTotal();
+  if(!ivs.length && !RZ.lucro && !RZ.custo) return;
   const r2=v=>Math.round(v*100)/100;
   const apl=r2(ivs.reduce((s,i)=>s+(+i.aplicado||0),0)), atu=r2(ivs.reduce((s,i)=>s+(+i.atual||0),0));
-  const snap={aplicado:apl, atual:atu, rend:r2(atu-apl), pct:apl?r2((atu-apl)/apl*100):0};
+  /* rend = rendimento TOTAL (carteira atual + já realizado em saques/encerramentos); sem realizado fica igual ao de antes */
+  const rendT=r2(atu-apl+RZ.lucro), baseP=apl+RZ.custo;
+  const snap={aplicado:apl, atual:atu, rend:rendT, pct:baseP?r2(rendT/baseP*100):0};
+  if(RZ.lucro||RZ.custo){ snap.real=RZ.lucro; snap.custoReal=RZ.custo; }
   const k=hojeLocal(), ant=dados.snapshots[k];
-  if(ant && ant.aplicado===snap.aplicado && ant.atual===snap.atual) return;
+  if(ant && ant.aplicado===snap.aplicado && ant.atual===snap.atual && ant.rend===snap.rend) return;
   try{ await api('snapshots','PUT',snap,k); dados.snapshots[k]=snap; }catch(e){}
 }
 async function salvar(no,obj,id){
@@ -805,6 +817,7 @@ function renderInv(){
   renderRendDiario();
   renderRendMensal();
   renderProventos(ivs);
+  renderEncerrados();
 
   const porTipo={}; ivs.forEach(([,i])=>porTipo[i.tipo]=(porTipo[i.tipo]||0)+(+i.atual||0));
   const ord=Object.entries(porTipo).sort((a,b)=>b[1]-a[1]);
@@ -1182,7 +1195,7 @@ function exportarCSV(){
 function fechar(){ document.getElementById('sheet').classList.remove('on'); }
 function abrir(tipo,id){
   document.getElementById('sheetBody').innerHTML =
-    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):formLim(id);
+    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):tipo==='enc'?formEnc(id):formLim(id);
   document.getElementById('sheet').classList.add('on');
 }
 function formLanc(id){
@@ -1244,6 +1257,7 @@ function formInv(id){
   const i=id?dados.investimentos[id]:{};
   const hist=i.historico? Object.entries(i.historico).map(([k,h])=>({k,...h})).sort((a,b)=>b.data.localeCompare(a.data)) : [];
   const cripto=i.tipo==='Cripto';
+  const resg=i.resgates? Object.values(i.resgates).sort((a,b)=>b.data.localeCompare(a.data)) : [];
   const cq=hist.filter(h=>+h.qtd>0), totQ=cq.reduce((s,h)=>s+(+h.qtd),0), totV=cq.reduce((s,h)=>s+(+h.valor||0),0);
   const histProv=i.historicoProventos? Object.entries(i.historicoProventos).map(([k,h])=>({k,...h})).sort((a,b)=>b.data.localeCompare(a.data)) : [];
   const yoc = i.proventos && i.aplicado ? (+i.proventos/+i.aplicado*100) : 0;
@@ -1305,6 +1319,20 @@ function formInv(id){
       </div>`).join('')}
     </div>
     <div class="blabel" style="margin:2px 0 0"><span>Altere a data ou o valor e toque em ✓ para salvar.</span></div>`:''}
+  <div class="field" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
+    <label>Resgatar ou encerrar este ativo</label>
+    <div class="two">
+      <input id="rg_valor" inputmode="decimal" placeholder="Valor sacado (R$)">
+      <input id="rg_data" type="date" value="${hojeLocal()}">
+    </div>
+    <div class="two" style="margin-top:6px">
+      <button class="btn ghost sm" onclick="resgatarParcial('${id}')">Resgatar parte</button>
+      <button class="btn sm" onclick="encerrarAtivo('${id}')">Encerrar ativo</button>
+    </div>
+    <div class="blabel" style="margin:6px 0 0"><span>Informe o valor que caiu na conta (já líquido de IR/taxas). O app calcula o lucro ou prejuízo realizado e lança uma entrada em "Resgate". Em "Encerrar", o ativo sai da carteira e vai para "Ativos encerrados", sem perder o resultado.</span></div>
+  </div>
+  ${resg.length?`<div class="blabel" style="margin:12px 0 6px"><span>Resgates parciais</span></div>
+    ${resg.map(r=>`<div class="blabel" style="margin:0 0 6px"><span>${new Date(r.data+'T12:00').toLocaleDateString('pt-BR')} · sacou ${brl(r.valor)}</span><b class="num ${r.lucro>=0?'pos':'neg'}">${r.lucro>=0?'+':'−'}${brl(Math.abs(r.lucro))}</b></div>`).join('')}`:''}
   <div style="text-align:center;margin-top:14px"><button class="del" onclick="excluir('investimentos','${id}')">Excluir ativo</button></div>`:''}`;
 }
 async function editarProvento(id,k){
@@ -1344,6 +1372,95 @@ async function registrarProvento(id){
     toast('Provento registrado');
     abrir('inv',id);
   }catch(e){ toast('Não deu para registrar o provento.'); }
+}
+/* ---------- resgate parcial / encerramento de ativo ---------- */
+function realizadoTotal(){
+  let lucro=0, custo=0;
+  Object.values(dados.encerrados||{}).forEach(e=>{ lucro+=+e.lucro||0; custo+=+e.aplicado||0; });
+  Object.values(dados.investimentos||{}).forEach(i=>Object.values(i.resgates||{}).forEach(r=>{ lucro+=+r.lucro||0; custo+=+r.custo||0; }));
+  return {lucro:r2p(lucro), custo:r2p(custo)};
+}
+async function lancarResgate(i,valor,data){
+  await api('lancamentos','POST',{tipo:'receita',valor,desc:'Resgate — '+i.nome,cat:'Resgate',data,conta:i.corretora||'',pago:true,origem:'resgate'});
+}
+async function resgatarParcial(id){
+  const i=dados.investimentos[id]; if(!i) return;
+  const S=num(document.getElementById('rg_valor').value), data=document.getElementById('rg_data').value||hojeLocal();
+  const A=+i.atual||0, P=+i.aplicado||0;
+  if(!S){ toast('Informe o valor sacado'); return; }
+  if(S>=A){ toast('Valor igual ou maior que o saldo: use "Encerrar ativo"'); return; }
+  const custo=r2p(P*(S/A)), lucro=r2p(S-custo);
+  if(!confirm(`Resgatar ${brl(S)} de ${i.nome}?\nCusto proporcional: ${brl(custo)}\nResultado realizado: ${lucro>=0?'+':'−'}${brl(Math.abs(lucro))}`)) return;
+  try{
+    await api(`investimentos/${id}/resgates`,'POST',{data,valor:S,custo,lucro});
+    await api('investimentos','PATCH',{aplicado:r2p(P-custo),atual:r2p(A-S),atualizadoEm:hoje()},id);
+  }catch(e){ toast('Não deu para registrar o resgate.'); return; }
+  try{ await lancarResgate(i,S,data); }catch(e){ toast('Resgate registrado, mas a entrada não foi lançada.'); }
+  await carregar(); toast('Resgate registrado'); abrir('inv',id);
+}
+async function encerrarAtivo(id){
+  const i=dados.investimentos[id]; if(!i) return;
+  const data=document.getElementById('rg_data').value||hojeLocal(), A=+i.atual||0;
+  let sac=num(document.getElementById('rg_valor').value);
+  if(!sac){
+    if(!A){ toast('Informe o valor sacado'); return; }
+    if(!confirm(`Valor sacado não informado. Usar o saldo atual (${brl(A)})?`)) return;
+    sac=A;
+  }
+  const res=Object.values(i.resgates||{});
+  const custo=r2p((+i.aplicado||0)+res.reduce((s,r)=>s+(+r.custo||0),0));
+  const sacado=r2p(sac+res.reduce((s,r)=>s+(+r.valor||0),0));
+  const lucro=r2p(sacado-custo), pct=custo?r2p(lucro/custo*100):0;
+  if(!confirm(`Encerrar ${i.nome}?\nAplicado: ${brl(custo)}\nSacado: ${brl(sacado)}\nResultado: ${lucro>=0?'+':'−'}${brl(Math.abs(lucro))} (${pct>=0?'+':'−'}${Math.abs(pct).toFixed(2).replace('.',',')}%)`)) return;
+  const reg={nome:i.nome||'',tipo:i.tipo||'',corretora:i.corretora||'',inicio:i.inicio||'',encerradoEm:data,aplicado:custo,sacado,lucro,pct,proventos:+i.proventos||0};
+  if(i.resgates) reg.resgates=i.resgates;
+  try{
+    await api('encerrados','PUT',reg,id);
+    await api('investimentos','DELETE',null,id);
+  }catch(e){ toast('Não deu para encerrar o ativo.'); return; }
+  try{ if(sac>0) await lancarResgate(i,sac,data); }catch(e){ toast('Ativo encerrado, mas a entrada não foi lançada.'); }
+  fechar(); await carregar(); toast('Ativo encerrado');
+}
+async function excluirEnc(id){
+  if(!confirm('Excluir este ativo encerrado? O resultado realizado dele sai do histórico.')) return;
+  try{ await api('encerrados','DELETE',null,id); fechar(); await carregar(); toast('Registro excluído'); }
+  catch(e){ toast('Não deu para excluir.'); }
+}
+function renderEncerrados(){
+  const card=document.getElementById('encCard'); if(!card) return;
+  const encs=Object.entries(dados.encerrados||{}).sort((a,b)=>(b[1].encerradoEm||'').localeCompare(a[1].encerradoEm||''));
+  const RZ=realizadoTotal();
+  if(!encs.length && !RZ.custo && !RZ.lucro){ card.style.display='none'; return; }
+  card.style.display='block';
+  const sg=v=>(v>=0?'+':'−')+brl(Math.abs(v)), pc=v=>(v>=0?'+':'−')+Math.abs(v).toFixed(2).replace('.',',')+'%';
+  const eT=document.getElementById('enTotal'), eP=document.getElementById('enPct');
+  eT.textContent=sg(RZ.lucro); eT.className='num '+(RZ.lucro>=0?'pos':'neg');
+  const pt=RZ.custo?RZ.lucro/RZ.custo*100:0;
+  eP.textContent=pc(pt); eP.className='num '+(pt>=0?'pos':'neg');
+  const parc=RZ.lucro-r2p(encs.reduce((s,[,e])=>s+(+e.lucro||0),0));
+  document.getElementById('enNota').textContent='Inclui os encerrados e os resgates parciais de ativos ainda abertos'+(Math.abs(parc)>=0.005?` (parciais: ${sg(parc)})`:'')+'. Proventos não entram nesse resultado.';
+  const fd=d=>d?new Date(d+'T12:00').toLocaleDateString('pt-BR'):'—';
+  document.getElementById('enLista').innerHTML=encs.length? encs.map(([id,e])=>`<div class="item" onclick="abrir('enc','${id}')">
+    <div class="ic" style="background:${COR_INV[e.tipo]||'#132B4C'}22">${ICONE_INV[e.tipo]||'📊'}</div>
+    <div class="txt"><b>${esc(e.nome)}</b><span>${e.tipo||''}${e.corretora?' · '+esc(e.corretora):''} · encerrado ${fd(e.encerradoEm)}</span></div>
+    <div class="val">${sg(+e.lucro||0)}<br><span class="${(+e.lucro||0)>=0?'pos':'neg'}" style="font-size:10.5px">${pc(+e.pct||0)}</span></div></div>`).join('')
+    : '<div class="empty">Nenhum ativo encerrado ainda.</div>';
+}
+function formEnc(id){
+  const e=dados.encerrados[id]; if(!e) return '';
+  const sg=v=>(v>=0?'+':'−')+brl(Math.abs(v)), fd=d=>d?new Date(d+'T12:00').toLocaleDateString('pt-BR'):'—';
+  const L=+e.lucro||0, pv=+e.proventos||0;
+  const linha=(a,b,c)=>`<div class="blabel" style="margin:0 0 8px"><span>${a}</span><b class="num ${c||''}">${b}</b></div>`;
+  const resg=e.resgates? Object.values(e.resgates).sort((a,b)=>a.data.localeCompare(b.data)) : [];
+  return `<h3>${esc(e.nome)}<button onclick="fechar()">×</button></h3>
+  ${linha('Tipo',(e.tipo||'—')+(e.corretora?' · '+esc(e.corretora):''))}
+  ${linha('Início',fd(e.inicio))}${linha('Encerrado em',fd(e.encerradoEm))}
+  ${linha('Total aplicado (custo)',brl(e.aplicado))}${linha('Total sacado',brl(e.sacado))}
+  ${linha('Lucro / prejuízo realizado',sg(L)+' ('+(e.pct>=0?'+':'−')+Math.abs(+e.pct||0).toFixed(2).replace('.',',')+'%)',L>=0?'pos':'neg')}
+  ${linha('Proventos recebidos',brl(pv),'pos')}
+  ${linha('Resultado com proventos',sg(L+pv),(L+pv)>=0?'pos':'neg')}
+  ${resg.length?`<div class="blabel" style="margin:12px 0 6px"><span>Resgates parciais anteriores</span></div>`+resg.map(r=>linha(fd(r.data)+' · sacou '+brl(r.valor),sg(+r.lucro||0),(+r.lucro||0)>=0?'pos':'neg')).join(''):''}
+  <div style="text-align:center;margin-top:14px"><button class="del" onclick="excluirEnc('${id}')">Excluir registro</button></div>`;
 }
 const fmtQtd=v=>(+v).toFixed(8).replace(/0+$/,'').replace(/\.$/,'').replace('.',',');
 function calcQtdAporte(){
@@ -1458,8 +1575,8 @@ function analisesExcel(wb,X){
     o.stale=o.i.atualizadoEm?Math.round((hojeD-dt(o.i.atualizadoEm))/864e5):null; });
   const pt={}; itens.forEach(o=>{ const t=pt[o.tipo]=pt[o.tipo]||{tipo:o.tipo,atu:0,apl:0,prov:0}; t.atu+=o.atu; t.apl+=o.apl; t.prov+=o.prov; });
   const tipos=Object.values(pt).sort((a,b)=>b.atu-a.atu);
-  const sn=Object.entries(dados.snapshots||{}).sort((x,y)=>x[0].localeCompare(y[0])).map(([k,v])=>({k,ap:v0(v.aplicado),at:v0(v.atual)}));
-  sn.forEach((s,j)=>{ s.rend=s.at-s.ap; s.d=j?s.rend-sn[j-1].rend:null; const a=sn.slice(Math.max(0,j-6),j+1); s.mm=a.reduce((x,y)=>x+y.at,0)/a.length; });
+  const sn=Object.entries(dados.snapshots||{}).sort((x,y)=>x[0].localeCompare(y[0])).map(([k,v])=>({k,ap:v0(v.aplicado),at:v0(v.atual),re:v0(v.real)}));
+  sn.forEach((s,j)=>{ s.rend=s.at-s.ap+s.re; s.d=j?s.rend-sn[j-1].rend:null; const a=sn.slice(Math.max(0,j-6),j+1); s.mm=a.reduce((x,y)=>x+y.at,0)/a.length; });
   const imgSn=()=>IMG({type:'line',data:{labels:sn.map(s=>fd(s.k)),datasets:[
       {label:'Valor total',data:sn.map(s=>s.at),borderColor:'#2F6FB5',backgroundColor:'rgba(47,111,181,.12)',fill:true,tension:.25,pointRadius:2,borderWidth:2.5},
       {label:'Aplicado',data:sn.map(s=>s.ap),borderColor:'#8A94A6',borderDash:[6,4],pointRadius:0,borderWidth:2},
@@ -1818,21 +1935,42 @@ async function exportarExcel(){
   if(aportes.length) listaSimples('Aportes',['Ativo','Data','Valor'],aportes,[36,13,16],VERDE);
   if(proventos.length) listaSimples('Proventos',['Ativo','Data','Valor'],proventos,[36,13,16],'FFC98A1B');
 
+  const encL=Object.values(dados.encerrados||{}).sort((a,b)=>(a.encerradoEm||'').localeCompare(b.encerradoEm||''));
+  if(encL.length){
+    const s=wb.addWorksheet('Encerrados',{views:[{state:'frozen',ySplit:1,showGridLines:false}],properties:{tabColor:{argb:'FF7A5AA6'}}});
+    s.columns=[30,13,16,12,12,16,16,16,13,15,18].map(width=>({width}));
+    cabec(s.addRow(['Ativo','Tipo','Corretora','Início','Encerrado em','Aplicado (custo)','Sacado','Resultado R$','Resultado %','Proventos','Resultado c/ proventos']),[4,5],[1,2,3]);
+    encL.forEach((e,j)=>{ const r=j+2, ap=+e.aplicado||0, sc=+e.sacado||0, pv=+e.proventos||0;
+      const row=s.addRow([e.nome||'',e.tipo||'',e.corretora||'',dt(e.inicio)||null,dt(e.encerradoEm)||null,ap,sc,{formula:`G${r}-F${r}`,result:sc-ap},{formula:`IF(F${r}=0,0,H${r}/F${r})`,result:ap?(sc-ap)/ap:0},pv,{formula:`H${r}+J${r}`,result:sc-ap+pv}]);
+      row.height=19;
+      row.eachCell({includeEmpty:true},(c,col)=>{ c.border=borda; if(j%2) c.fill=fill(ZEBRA);
+        c.alignment={vertical:'middle',horizontal:col<=3?'left':(col<=5?'center':'right')};
+        c.numFmt=(col===4||col===5)?DT:(col===9?P:((col>=6)?R:'General')); });
+    });
+    const n2=encL.length+1, tr=n2+1, ta=encL.reduce((a,e)=>a+(+e.aplicado||0),0), ts=encL.reduce((a,e)=>a+(+e.sacado||0),0), tp=encL.reduce((a,e)=>a+(+e.proventos||0),0);
+    const tot=s.addRow(['TOTAL',null,null,null,null,{formula:`SUM(F2:F${n2})`,result:ta},{formula:`SUM(G2:G${n2})`,result:ts},{formula:`SUM(H2:H${n2})`,result:ts-ta},{formula:`IF(F${tr}=0,0,H${tr}/F${tr})`,result:ta?(ts-ta)/ta:0},{formula:`SUM(J2:J${n2})`,result:tp},{formula:`SUM(K2:K${n2})`,result:ts-ta+tp}]);
+    tot.height=24; for(let col=1;col<=11;col++){ const c=tot.getCell(col); c.fill=fill(NAVY); c.font={bold:true,color:{argb:'FFFFFFFF'}}; c.alignment={vertical:'middle',horizontal:col===1?'left':'right'}; if(col>=6&&col!==9) c.numFmt=R; if(col===9) c.numFmt=P; }
+    corRegras(s,`H2:I${n2}`); corRegras(s,`K2:K${n2}`);
+    s.autoFilter=`A1:K${n2}`;
+    const nt=s.addRow([]); const nr=s.addRow(['Resultado realizado: sacado − custo (inclui resgates parciais anteriores do ativo). Proventos ficam à parte e entram só na última coluna.']);
+    nr.getCell(1).font={italic:true,color:{argb:CINZA},size:10};
+  }
   const sn=Object.entries(dados.snapshots||{}).sort((x,y)=>x[0].localeCompare(y[0]));
   if(sn.length){
     const s=wb.addWorksheet('Evolução',{views:[{state:'frozen',ySplit:1,showGridLines:false}],properties:{tabColor:{argb:'FF2F6FB5'}}});
-    s.columns=[13,16,16,16,14,16].map(width=>({width}));
-    cabec(s.addRow(['Data','Aplicado','Valor total','Rendimento R$','Rendimento %','Variação no dia']),[1],[]);
+    s.columns=[13,16,16,16,14,16,16,16].map(width=>({width}));
+    cabec(s.addRow(['Data','Aplicado','Valor total','Rendimento R$','Rendimento %','Variação no dia','Realizado (acum.)','Custo realizado']),[1],[]);
     sn.forEach(([k,v],j)=>{
-      const r=j+2, rend=(+v.atual||0)-(+v.aplicado||0), ap=+v.aplicado||0;
-      const row=s.addRow([dt(k),ap,+v.atual||0,{formula:`C${r}-B${r}`,result:rend},{formula:`IF(B${r}=0,0,D${r}/B${r})`,result:ap?rend/ap:0},
-        j?{formula:`D${r}-D${r-1}`,result:rend-((+sn[j-1][1].atual||0)-(+sn[j-1][1].aplicado||0))}:null]);
+      const re=+v.real||0, cr=+v.custoReal||0, pv=j?sn[j-1][1]:null;
+      const r=j+2, rend=(+v.atual||0)-(+v.aplicado||0)+re, ap=+v.aplicado||0;
+      const row=s.addRow([dt(k),ap,+v.atual||0,{formula:`C${r}-B${r}+G${r}`,result:rend},{formula:`IF(B${r}+H${r}=0,0,D${r}/(B${r}+H${r}))`,result:(ap+cr)?rend/(ap+cr):0},
+        j?{formula:`D${r}-D${r-1}`,result:rend-((+pv.atual||0)-(+pv.aplicado||0)+(+pv.real||0))}:null,re,cr]);
       row.height=19;
       row.eachCell({includeEmpty:true},(c,col)=>{ c.border=borda; if(j%2) c.fill=fill(ZEBRA);
         c.alignment={vertical:'middle',horizontal:col===1?'center':'right'}; c.numFmt=col===1?DT:(col===5?P:R); });
     });
     corRegras(s,`D2:F${sn.length+1}`);
-    s.autoFilter=`A1:F${sn.length+1}`;
+    s.autoFilter=`A1:H${sn.length+1}`;
   }
 
   /* ---------- download ---------- */
