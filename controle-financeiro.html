@@ -235,6 +235,7 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
       <div class="row-btn" style="margin:0 0 10px">
         <button class="btn ghost sm" onclick="abrirFatura()">Colar fatura</button>
         <button class="btn ghost sm" onclick="exportarCSV()">Exportar CSV</button>
+        <button class="btn ghost sm" onclick="abrirMesesFaltando()">Meses faltando</button>
       </div>
       <div id="listaLanc"></div>
     </div>
@@ -1372,6 +1373,44 @@ async function registrarProvento(id){
     toast('Provento registrado');
     abrir('inv',id);
   }catch(e){ toast('Não deu para registrar o provento.'); }
+}
+/* ---------- meses sem lançamento por cartão/conta ---------- */
+const NM_MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+const rotMes=m=>NM_MES[+m.slice(5,7)-1]+'/'+m.slice(2,4);
+function mesesFaltando(desde,ate){
+  const meses=[]; for(let m=desde; m<=ate; ){ meses.push(m); let a=+m.slice(0,4), n=+m.slice(5,7)+1; if(n>12){a++;n=1;} m=a+'-'+String(n).padStart(2,'0'); }
+  const por={}, sem={n:0};
+  lancArray().forEach(l=>{
+    if(l.origem==='aporte'||l.origem==='resgate') return;
+    const nome=(l.conta||'').trim();
+    if(!nome){ sem.n++; return; }
+    const k=nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ');
+    const o=por[k]=por[k]||{nome,qtd:0,meses:new Set()};
+    o.qtd++; o.meses.add((l.data||'').slice(0,7));
+  });
+  const lista=Object.values(por).map(o=>({nome:o.nome,qtd:o.qtd,primeiro:[...o.meses].sort()[0],falta:meses.filter(m=>!o.meses.has(m))}))
+    .sort((a,b)=>b.qtd-a.qtd);
+  return {lista,sem:sem.n,meses};
+}
+function abrirMesesFaltando(){
+  document.getElementById('sheetBody').innerHTML=`<h3>Meses sem lançamento<button onclick="fechar()">×</button></h3>
+    <div class="field"><label>Conferir desde</label><input type="month" id="mf_desde" value="2026-01" onchange="renderMesesFaltando()"></div>
+    <div id="mf_corpo"></div>`;
+  document.getElementById('sheet').classList.add('on');
+  renderMesesFaltando();
+}
+function renderMesesFaltando(){
+  const desde=document.getElementById('mf_desde').value||'2026-01', ate=hojeLocal().slice(0,7);
+  const r=mesesFaltando(desde,ate);
+  window._mfTexto=r.lista.map(c=>c.nome+': '+(c.falta.length?c.falta.map(rotMes).join(', '):'completo')).join('\n');
+  document.getElementById('mf_corpo').innerHTML=(r.lista.length? r.lista.map(c=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)">
+      <div class="blabel" style="margin:0 0 6px"><span><b>${esc(c.nome)}</b> · ${c.qtd} lançamento${c.qtd>1?'s':''} · começa em ${rotMes(c.primeiro)}</span>
+        <b class="num ${c.falta.length?'neg':'pos'}">${c.falta.length?c.falta.length+' faltando':'completo'}</b></div>
+      ${c.falta.length?`<div style="display:flex;flex-wrap:wrap;gap:5px">${c.falta.map(m=>`<span class="tag" style="background:#FBF0E0;color:#8F5310">${rotMes(m)}</span>`).join('')}</div>`:''}</div>`).join('')
+      : '<div class="empty">Nenhum lançamento com conta ou cartão preenchido.</div>')
+    +(r.sem?`<div class="blabel" style="margin-top:10px"><span>${r.sem} lançamento${r.sem>1?'s':''} sem conta preenchida não entram na conferência.</span></div>`:'')
+    +`<div class="blabel" style="margin-top:8px"><span>De ${rotMes(desde)} até ${rotMes(ate)}, pela data (vencimento) dos lançamentos. Aportes e resgates ficam de fora. Se dois cartões usam o mesmo nome de conta (ex.: "Itaú"), aparecem juntos.</span></div>`
+    +(r.lista.length?`<div style="margin-top:10px"><button class="btn ghost sm" onclick="navigator.clipboard.writeText(window._mfTexto).then(()=>toast('Lista copiada'))">Copiar lista</button></div>`:'');
 }
 /* ---------- resgate parcial / encerramento de ativo ---------- */
 function realizadoTotal(){
