@@ -317,6 +317,7 @@
   </div>
 </div>
 
+<script src="auth-casa.js"></script>
 <script>
 const DB_URL = "https://medicos-andrey-default-rtdb.firebaseio.com/agenda.json";
 let items = {};
@@ -343,12 +344,12 @@ function setSync(state, text){
 async function load(initial=false){
   setSync('busy','sincronizando...');
   try{
-    const res = await fetch(DB_URL);
+    const res = await casaFetch(DB_URL);
     const data = await res.json();
     if(!data){
       const obj = {};
       SEED.forEach((s,i)=>{ obj['e'+i+'_'+Date.now()] = s; });
-      await fetch(DB_URL, {method:'PUT', body: JSON.stringify(obj)});
+      await casaFetch(DB_URL, {method:'PUT', body: JSON.stringify(obj)});
       items = obj;
     } else {
       items = data;
@@ -364,7 +365,7 @@ async function load(initial=false){
 async function saveAll(){
   setSync('busy','salvando...');
   try{
-    await fetch(DB_URL, {method:'PUT', body: JSON.stringify(items)});
+    await casaFetch(DB_URL, {method:'PUT', body: JSON.stringify(items)});
     setSync('ok','salvo');
   }catch(e){
     setSync('busy','erro ao salvar');
@@ -590,7 +591,7 @@ let viewerIdx = 0;
 
 async function loadFotosIds(){
   try{
-    const res = await fetch(FOTOS_BASE + '.json?shallow=true');
+    const res = await casaFetch(FOTOS_BASE + '.json?shallow=true');
     if(!res.ok) return;
     const d = await res.json();
     fotosIds = (d && typeof d === 'object') ? d : {};
@@ -636,7 +637,7 @@ function paintStrip(id){
 
 async function loadStrip(id){
   try{
-    const res = await fetch(FOTOS_BASE + '/' + id + '.json');
+    const res = await casaFetch(FOTOS_BASE + '/' + id + '.json');
     if(!res.ok) return;
     const d = await res.json();
     const arr = (d && typeof d === 'object')
@@ -716,7 +717,7 @@ function renderFotos(){
 async function loadFotos(){
   fotosMsg('carregando...');
   try{
-    const res = await fetch(FOTOS_BASE + '/' + curFotoEvent + '.json');
+    const res = await casaFetch(FOTOS_BASE + '/' + curFotoEvent + '.json');
     if(res.status === 401 || res.status === 403){
       fotosMsg('Sem permissão no Firebase.<br>Falta a regra <b>agenda_fotos</b> em Realtime Database → Regras.');
       return;
@@ -760,7 +761,7 @@ async function addFotos(files){
     try{
       const dataUrl = await compressImage(files[i]);
       const pid = 'p' + Date.now() + Math.random().toString(36).slice(2,6);
-      const res = await fetch(FOTOS_BASE + '/' + curFotoEvent + '/' + pid + '.json', {
+      const res = await casaFetch(FOTOS_BASE + '/' + curFotoEvent + '/' + pid + '.json', {
         method:'PUT', body: JSON.stringify(dataUrl)
       });
       if(!res.ok) throw new Error('HTTP ' + res.status);
@@ -811,7 +812,7 @@ async function deleteFoto(){
   if(!f) return;
   if(!confirm('Excluir esta foto?')) return;
   try{
-    const res = await fetch(FOTOS_BASE + '/' + curFotoEvent + '/' + f.id + '.json', {method:'DELETE'});
+    const res = await casaFetch(FOTOS_BASE + '/' + curFotoEvent + '/' + f.id + '.json', {method:'DELETE'});
     if(!res.ok) throw new Error('HTTP ' + res.status);
   }catch(e){
     alert('Não foi possível excluir. Verifique a conexão.');
@@ -905,7 +906,7 @@ async function save(){
 async function del(){
   if(!editingId) return;
   if(!confirm('Excluir este evento da agenda?')) return;
-  if(fotosIds[editingId]) fetch(FOTOS_BASE + '/' + editingId + '.json', {method:'DELETE'}).catch(()=>{});
+  if(fotosIds[editingId]) casaFetch(FOTOS_BASE + '/' + editingId + '.json', {method:'DELETE'}).catch(()=>{});
   delete fotosIds[editingId]; delete stripThumb[editingId]; delete stripFull[editingId];
   delete items[editingId];
   closeModal();
