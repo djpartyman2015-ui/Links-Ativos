@@ -122,6 +122,7 @@ tr:hover td{background:var(--sage-pale);}
   </div>
 </main>
 
+<script src="auth-casa.js"></script>
 <script>
 const FIREBASE_URL = "https://medicos-andrey-default-rtdb.firebaseio.com";
 const BASE = FIREBASE_URL + "/farmacinha";
@@ -131,7 +132,7 @@ let usos = [];
 let chartDia, chartPessoa;
 
 async function fbGet(path){
-  const r = await fetch(`${BASE}/${path}.json?_=${Date.now()}`);
+  const r = await casaFetch(`${BASE}/${path}.json?_=${Date.now()}`);
   if(!r.ok) throw new Error('HTTP '+r.status);
   return r.json();
 }
