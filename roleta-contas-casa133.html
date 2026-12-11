@@ -145,6 +145,9 @@ let mesAtual = new Date().toISOString().slice(0,7);
 let angle = 0, spinning = false;
 
 function load(){ try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null} }
+// O Firebase descarta listas vazias; garante que todo mês tenha draws e off
+function normalizar(){ if(!S.items) S.items=[]; if(!S.months) S.months={}; for(const k in S.months){ const m=S.months[k]||(S.months[k]={}); if(!m.draws) m.draws=[]; if(!m.off) m.off=[]; } }
+normalizar();
 function mesDados(){ return S.months[mesAtual] || (S.months[mesAtual] = {draws:[], off:[]}); }
 function ativos(){
   const m = mesDados(), feitos = m.draws.map(d=>d.id);
@@ -160,7 +163,7 @@ async function pull(){
   try{
     const r = await casaFetch(FB); const d = await r.json();
     if(d && d.ts > S.ts && !spinning){
-      S = d; if(!S.months) S.months={}; if(!S.items) S.items=[];
+      S = d; normalizar();
       localStorage.setItem(KEY, JSON.stringify(S)); render();
     }
     setSync('☁️ sincronizado');
