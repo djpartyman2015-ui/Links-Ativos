@@ -247,11 +247,39 @@
 <script>
 // ---------- Firebase REST helpers ----------
 let DB_URL = localStorage.getItem('videoke_db_url') || 'https://videoke-andrey-default-rtdb.firebaseio.com';
+/* ====== LOGIN ANÔNIMO (REST) ====== */
+const FIREBASE_API_KEY = "AIzaSyAiErmGT1AHAfsF346PP5O164KqnMHfWDQ";
+const AUTH_STORE = 'fbAnon:' + DB_URL;
+let authAtual = null, authPendente = null;
+async function fbLogin(){
+  let salvo = null;
+  try { salvo = localStorage.getItem(AUTH_STORE); } catch(e){}
+  if(salvo){
+    const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {method:'POST', body: new URLSearchParams({grant_type:'refresh_token', refresh_token: salvo})});
+    if(r.ok){ const d = await r.json(); return {token: d.id_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in - 60) * 1000}; }
+  }
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({returnSecureToken:true})});
+  if(!r.ok) throw new Error('Falha no login anônimo');
+  const d = await r.json();
+  return {token: d.idToken, refresh: d.refreshToken, exp: Date.now() + (d.expiresIn - 60) * 1000};
+}
+async function comAuth(url){
+  if(!FIREBASE_API_KEY) return url;
+  try {
+    if(!authAtual || Date.now() >= authAtual.exp){
+      authPendente = authPendente || fbLogin().finally(() => { authPendente = null; });
+      authAtual = await authPendente;
+      try { localStorage.setItem(AUTH_STORE, authAtual.refresh); } catch(e){}
+    }
+    return url + '?auth=' + authAtual.token;
+  } catch(e) { console.error(e); return url; }
+}
+
 function fb(path){ return `${DB_URL}/${path}.json`; }
-async function fbGet(path){ const r = await fetch(fb(path)); return r.status===200 ? r.json() : null; }
-async function fbSet(path, data){ return fetch(fb(path), {method:'PUT', body:JSON.stringify(data)}); }
-async function fbUpdate(path, data){ return fetch(fb(path), {method:'PATCH', body:JSON.stringify(data)}); }
-async function fbPush(path, data){ const r = await fetch(fb(path), {method:'POST', body:JSON.stringify(data)}); return (await r.json()).name; }
+async function fbGet(path){ const r = await fetch(await comAuth(fb(path))); return r.status===200 ? r.json() : null; }
+async function fbSet(path, data){ return fetch(await comAuth(fb(path)), {method:'PUT', body:JSON.stringify(data)}); }
+async function fbUpdate(path, data){ return fetch(await comAuth(fb(path)), {method:'PATCH', body:JSON.stringify(data)}); }
+async function fbPush(path, data){ const r = await fetch(await comAuth(fb(path)), {method:'POST', body:JSON.stringify(data)}); return (await r.json()).name; }
 
 function saveDbUrl(){
   const v = document.getElementById('db-url').value.trim().replace(/\/$/,'');
@@ -354,7 +382,7 @@ async function loadQueue(){
   });
 }
 async function delSinger(id){
-  await fetch(fb(`videoke/editions/${editionId}/singers/${id}`), {method:'DELETE'});
+  await fetch(await comAuth(fb(`videoke/editions/${editionId}/singers/${id}`)), {method:'DELETE'});
   loadQueue();
 }
 
