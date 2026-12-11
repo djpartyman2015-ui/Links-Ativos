@@ -318,6 +318,7 @@
   </div>
 </div>
 
+<script src="auth-casa.js"></script>
 <script>
 const BASE_URL = "https://medicos-andrey-default-rtdb.firebaseio.com/manutencao133";
 const DB_URL = BASE_URL + ".json";
@@ -374,13 +375,13 @@ async function load(initial=false){
   setSync('busy','sincronizando...');
   const myVer = ver;
   try{
-    const res = await fetch(DB_URL);
+    const res = await casaFetch(DB_URL);
     if(!res.ok) throw new Error('HTTP '+res.status);
     const data = await res.json();
     if(!data && myVer===0 && Object.keys(items).length===0){
       const obj = {};
       seed.forEach((s,i)=>{ obj['s'+i+'_'+Date.now()] = s; });
-      const putRes = await fetch(DB_URL, {method:'PUT', body: JSON.stringify(obj)});
+      const putRes = await casaFetch(DB_URL, {method:'PUT', body: JSON.stringify(obj)});
       if(!putRes.ok) throw new Error('HTTP '+putRes.status);
       items = obj;
       render();
@@ -403,7 +404,7 @@ async function saveItem(id, obj){
   setSync('busy','salvando...');
   ver++;
   try{
-    const res = await fetch(BASE_URL + "/" + id + ".json", {method:'PUT', body: JSON.stringify(obj)});
+    const res = await casaFetch(BASE_URL + "/" + id + ".json", {method:'PUT', body: JSON.stringify(obj)});
     if(!res.ok) throw new Error('HTTP '+res.status);
     setSync('ok','salvo');
   }catch(e){
@@ -416,7 +417,7 @@ async function deleteItem(id){
   setSync('busy','excluindo...');
   ver++;
   try{
-    const res = await fetch(BASE_URL + "/" + id + ".json", {method:'DELETE'});
+    const res = await casaFetch(BASE_URL + "/" + id + ".json", {method:'DELETE'});
     if(!res.ok) throw new Error('HTTP '+res.status);
     setSync('ok','salvo');
   }catch(e){
@@ -626,7 +627,7 @@ async function loadRec(){
   setSyncRec('busy','sincronizando...');
   const myVer = recVer;
   try{
-    const res = await fetch(DB_URL_REC);
+    const res = await casaFetch(DB_URL_REC);
     if(!res.ok) throw new Error('HTTP '+res.status);
     const data = await res.json();
     setSyncRec('ok','sincronizado agora');
@@ -645,7 +646,7 @@ async function saveRecItem(id, obj){
   setSyncRec('busy','salvando...');
   recVer++;
   try{
-    const res = await fetch(BASE_URL_REC + "/" + id + ".json", {method:'PUT', body: JSON.stringify(obj)});
+    const res = await casaFetch(BASE_URL_REC + "/" + id + ".json", {method:'PUT', body: JSON.stringify(obj)});
     if(!res.ok) throw new Error('HTTP '+res.status);
     setSyncRec('ok','salvo');
   }catch(e){
@@ -658,7 +659,7 @@ async function deleteRecItem(id){
   setSyncRec('busy','excluindo...');
   recVer++;
   try{
-    const res = await fetch(BASE_URL_REC + "/" + id + ".json", {method:'DELETE'});
+    const res = await casaFetch(BASE_URL_REC + "/" + id + ".json", {method:'DELETE'});
     if(!res.ok) throw new Error('HTTP '+res.status);
     setSyncRec('ok','salvo');
   }catch(e){

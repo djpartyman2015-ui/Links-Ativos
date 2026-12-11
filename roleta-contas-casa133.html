@@ -133,6 +133,7 @@ canvas{width:100%;height:auto;display:block}
   <button class="btn-spin" id="mOk" style="margin-top:10px">Ok!</button>
 </div></div>
 
+<script src="auth-casa.js"></script>
 <script>
 const FB = 'https://medicos-andrey-default-rtdb.firebaseio.com/roleta-contas-casa133.json';
 const KEY = 'roleta-contas-133';
@@ -152,12 +153,12 @@ function ativos(){
 function save(){
   S.ts = Date.now();
   localStorage.setItem(KEY, JSON.stringify(S));
-  fetch(FB,{method:'PUT',body:JSON.stringify(S)}).then(()=>setSync('☁️ sincronizado')).catch(()=>setSync('offline — salvo só neste aparelho'));
+  casaFetch(FB,{method:'PUT',body:JSON.stringify(S)}).then(()=>setSync('☁️ sincronizado')).catch(()=>setSync('offline — salvo só neste aparelho'));
 }
 function setSync(t){ document.getElementById('sync').textContent = t; }
 async function pull(){
   try{
-    const r = await fetch(FB); const d = await r.json();
+    const r = await casaFetch(FB); const d = await r.json();
     if(d && d.ts > S.ts && !spinning){
       S = d; if(!S.months) S.months={}; if(!S.items) S.items=[];
       localStorage.setItem(KEY, JSON.stringify(S)); render();

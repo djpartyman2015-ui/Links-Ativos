@@ -271,6 +271,7 @@
     </div>
   </div>
 
+<script src="auth-casa.js"></script>
 <script>
   // Reaproveita o Firebase Realtime Database já usado nos outros apps da casa (via REST, sem SDK)
   const DB_URL = 'https://medicos-andrey-default-rtdb.firebaseio.com/casa133-apps.json';
@@ -319,7 +320,7 @@
 
   async function fetchApps(){
     try{
-      const res = await fetch(DB_URL, { cache: 'no-store' });
+      const res = await casaFetch(DB_URL, { cache: 'no-store' });
       const data = await res.json();
       if(Array.isArray(data) && data.length) return data;
       if(data && typeof data === 'object'){
@@ -339,7 +340,7 @@
 
   async function persistApps(list){
     try{
-      await fetch(DB_URL, {
+      await casaFetch(DB_URL, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(list)

@@ -194,6 +194,7 @@ h3{margin:0 0 12px}
 </nav>
 <div class="toast" id="toast"></div>
 
+<script src="auth-casa.js"></script>
 <script>
 const DB='https://medicos-andrey-default-rtdb.firebaseio.com/caixinha_viagem.json';
 const LS='roleta_caixinha_v1';
@@ -218,12 +219,12 @@ function setSync(c,t){const e=$('#sync');e.className=c;e.querySelector('span').t
 async function push(){
   S.updatedAt=Date.now();
   try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
-  try{const r=await fetch(DB,{method:'PUT',body:JSON.stringify(S)});if(!r.ok)throw 0;setSync('ok','sincronizado')}catch(e){setSync('err','offline')}
+  try{const r=await casaFetch(DB,{method:'PUT',body:JSON.stringify(S)});if(!r.ok)throw 0;setSync('ok','sincronizado')}catch(e){setSync('err','offline')}
 }
 async function pull(first){
   if(spinning)return;
   try{
-    const r=await fetch(DB);if(!r.ok)throw 0;
+    const r=await casaFetch(DB);if(!r.ok)throw 0;
     const d=await r.json();
     if(d){const n=norm(d);if(n.updatedAt>S.updatedAt){S=n;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){};renderAll()}}
     else if(first){await push()}
