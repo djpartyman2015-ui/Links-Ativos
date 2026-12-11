@@ -509,6 +509,33 @@ body { font-family:'Inter',sans-serif; background:var(--bg); color:var(--text); 
 
 <script>
 const FIREBASE_URL = 'https://coppa-cappa-default-rtdb.firebaseio.com';
+/* ====== LOGIN ANÔNIMO (REST) ====== */
+const FIREBASE_API_KEY = "AIzaSyAmWsnnUBJzX72UL5flzHUa9eDXW-o06fI";
+const AUTH_STORE = 'fbAnon:' + FIREBASE_URL;
+let authAtual = null, authPendente = null;
+async function fbLogin(){
+  let salvo = null;
+  try { salvo = localStorage.getItem(AUTH_STORE); } catch(e){}
+  if(salvo){
+    const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {method:'POST', body: new URLSearchParams({grant_type:'refresh_token', refresh_token: salvo})});
+    if(r.ok){ const d = await r.json(); return {token: d.id_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in - 60) * 1000}; }
+  }
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({returnSecureToken:true})});
+  if(!r.ok) throw new Error('Falha no login anônimo');
+  const d = await r.json();
+  return {token: d.idToken, refresh: d.refreshToken, exp: Date.now() + (d.expiresIn - 60) * 1000};
+}
+async function comAuth(url){
+  try {
+    if(!authAtual || Date.now() >= authAtual.exp){
+      authPendente = authPendente || fbLogin().finally(() => { authPendente = null; });
+      authAtual = await authPendente;
+      try { localStorage.setItem(AUTH_STORE, authAtual.refresh); } catch(e){}
+    }
+    return url + '?auth=' + authAtual.token;
+  } catch(e) { console.error(e); return url; }
+}
+
 const DB_PATH = 'bolao-brasil-japao';
 const VALOR = 10;
 const ADMIN_SENHA = '203142';
@@ -558,23 +585,23 @@ function resultBadge(b, j) {
 
 // ── FIREBASE REST API ──
 async function fbGet(path) {
-  const r = await fetch(`${FIREBASE_URL}/${DB_PATH}/${path}.json`);
+  const r = await fetch(await comAuth(`${FIREBASE_URL}/${DB_PATH}/${path}.json`));
   return r.json();
 }
 async function fbPush(path, data) {
-  const r = await fetch(`${FIREBASE_URL}/${DB_PATH}/${path}.json`, {
+  const r = await fetch(await comAuth(`${FIREBASE_URL}/${DB_PATH}/${path}.json`), {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
   });
   return r.json();
 }
 async function fbSet(path, data) {
-  const r = await fetch(`${FIREBASE_URL}/${DB_PATH}/${path}.json`, {
+  const r = await fetch(await comAuth(`${FIREBASE_URL}/${DB_PATH}/${path}.json`), {
     method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
   });
   return r.json();
 }
 async function fbDelete(path) {
-  await fetch(`${FIREBASE_URL}/${DB_PATH}/${path}.json`, { method:'DELETE' });
+  await fetch(await comAuth(`${FIREBASE_URL}/${DB_PATH}/${path}.json`), { method:'DELETE' });
 }
 
 // ── ESTADO ──

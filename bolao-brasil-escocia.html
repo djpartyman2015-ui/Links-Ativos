@@ -7,6 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 :root {
@@ -328,6 +329,7 @@ function atualizarPremio(total) {
 }
 
 // Tempo real
+firebase.auth().signInAnonymously().catch(console.error).then(function() {
 palpitesRef.on('value', function(snap) {
   var total = snap.exists() ? Object.keys(snap.val()).length : 0;
   atualizarPremio(total);
@@ -335,6 +337,7 @@ palpitesRef.on('value', function(snap) {
   if (el && el.style.display !== 'none') carregarPalpites();
   var ap = document.getElementById('admin-panel');
   if (ap && ap.style.display !== 'none') carregarAdmin();
+});
 });
 
 function salvarPalpite() {

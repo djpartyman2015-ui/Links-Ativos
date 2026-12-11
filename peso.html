@@ -474,12 +474,39 @@
    ex: "https://SEU-PROJETO-default-rtdb.firebaseio.com/"
 */
 const FIREBASE_URL = "https://peso-andrey-default-rtdb.firebaseio.com/";
+/* ====== LOGIN ANÔNIMO (REST) ====== */
+const FIREBASE_API_KEY = "AIzaSyCBX26CginjhVJUxRos1ae6QbIuH6x1kNA";
+const AUTH_STORE = 'fbAnon:' + FIREBASE_URL;
+let authAtual = null, authPendente = null;
+async function fbLogin(){
+  let salvo = null;
+  try { salvo = localStorage.getItem(AUTH_STORE); } catch(e){}
+  if(salvo){
+    const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {method:'POST', body: new URLSearchParams({grant_type:'refresh_token', refresh_token: salvo})});
+    if(r.ok){ const d = await r.json(); return {token: d.id_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in - 60) * 1000}; }
+  }
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({returnSecureToken:true})});
+  if(!r.ok) throw new Error('Falha no login anônimo');
+  const d = await r.json();
+  return {token: d.idToken, refresh: d.refreshToken, exp: Date.now() + (d.expiresIn - 60) * 1000};
+}
+async function comAuth(url){
+  try {
+    if(!authAtual || Date.now() >= authAtual.exp){
+      authPendente = authPendente || fbLogin().finally(() => { authPendente = null; });
+      authAtual = await authPendente;
+      try { localStorage.setItem(AUTH_STORE, authAtual.refresh); } catch(e){}
+    }
+    return url + '?auth=' + authAtual.token;
+  } catch(e) { console.error(e); return url; }
+}
+
 
 /* ====== FIREBASE REST HELPERS ====== */
-async function fbGet(path){ const r = await fetch(`${FIREBASE_URL}${path}.json`); return r.json(); }
-async function fbSet(path, data){ return fetch(`${FIREBASE_URL}${path}.json`, {method:'PUT', body: JSON.stringify(data)}); }
-async function fbPush(path, data){ const r = await fetch(`${FIREBASE_URL}${path}.json`, {method:'POST', body: JSON.stringify(data)}); return r.json(); }
-async function fbDelete(path){ return fetch(`${FIREBASE_URL}${path}.json`, {method:'DELETE'}); }
+async function fbGet(path){ const r = await fetch(await comAuth(`${FIREBASE_URL}${path}.json`)); return r.json(); }
+async function fbSet(path, data){ return fetch(await comAuth(`${FIREBASE_URL}${path}.json`), {method:'PUT', body: JSON.stringify(data)}); }
+async function fbPush(path, data){ const r = await fetch(await comAuth(`${FIREBASE_URL}${path}.json`), {method:'POST', body: JSON.stringify(data)}); return r.json(); }
+async function fbDelete(path){ return fetch(await comAuth(`${FIREBASE_URL}${path}.json`), {method:'DELETE'}); }
 
 /* ====== STATE ====== */
 let entries = {};   // id -> {date, weight, note}

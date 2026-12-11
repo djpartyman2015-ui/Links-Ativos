@@ -385,6 +385,33 @@
   Ex: "https://SEU-PROJETO-default-rtdb.firebaseio.com"
 */
 const FIREBASE_DB_URL = "https://skincare-andrey-default-rtdb.firebaseio.com";
+/* ====== LOGIN ANÔNIMO (REST) ====== */
+const FIREBASE_API_KEY = "AIzaSyBaP0WPdMThKXtWn2Q6foAlaUZpR7Hs1hQ";
+const AUTH_STORE = 'fbAnon:' + FIREBASE_DB_URL;
+let authAtual = null, authPendente = null;
+async function fbLogin(){
+  let salvo = null;
+  try { salvo = localStorage.getItem(AUTH_STORE); } catch(e){}
+  if(salvo){
+    const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {method:'POST', body: new URLSearchParams({grant_type:'refresh_token', refresh_token: salvo})});
+    if(r.ok){ const d = await r.json(); return {token: d.id_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in - 60) * 1000}; }
+  }
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({returnSecureToken:true})});
+  if(!r.ok) throw new Error('Falha no login anônimo');
+  const d = await r.json();
+  return {token: d.idToken, refresh: d.refreshToken, exp: Date.now() + (d.expiresIn - 60) * 1000};
+}
+async function comAuth(url){
+  try {
+    if(!authAtual || Date.now() >= authAtual.exp){
+      authPendente = authPendente || fbLogin().finally(() => { authPendente = null; });
+      authAtual = await authPendente;
+      try { localStorage.setItem(AUTH_STORE, authAtual.refresh); } catch(e){}
+    }
+    return url + '?auth=' + authAtual.token;
+  } catch(e) { console.error(e); return url; }
+}
+
 
 const PRODUCTS = {
   limpeza:     { label:"Limpador Antioleosidade",    sw:"sw-verde",    cost:54.89 },
@@ -425,7 +452,7 @@ const MILESTONES = [
 async function dbGet(key){
   if(FIREBASE_DB_URL){
     try{
-      const r = await fetch(`${FIREBASE_DB_URL}/${key}.json`);
+      const r = await fetch(await comAuth(`${FIREBASE_DB_URL}/${key}.json`));
       const j = await r.json();
       return j || {};
     }catch(e){ console.error("Firebase GET falhou, usando local:", e); }
@@ -440,7 +467,7 @@ async function dbSet(key, value){
   }
   if(FIREBASE_DB_URL){
     try{
-      await fetch(`${FIREBASE_DB_URL}/${key}.json`, {
+      await fetch(await comAuth(`${FIREBASE_DB_URL}/${key}.json`), {
         method:"PUT", body: JSON.stringify(value)
       });
     }catch(e){ console.error("Firebase SET falhou:", e); }
@@ -459,7 +486,7 @@ async function dbSetPath(key, subKey, value, localFullObject){
     const controller = new AbortController();
     const timeout = setTimeout(()=>controller.abort(), 20000);
     try{
-      const res = await fetch(`${FIREBASE_DB_URL}/${key}/${subKey}.json`, {
+      const res = await fetch(await comAuth(`${FIREBASE_DB_URL}/${key}/${subKey}.json`), {
         method:"PUT", body: JSON.stringify(value), signal: controller.signal
       });
       clearTimeout(timeout);
