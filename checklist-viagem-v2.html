@@ -25,10 +25,12 @@ const firebaseConfig = {
 };
 // ─────────────────────────────────────────────
 
+import { entrar } from "./auth-casa-sdk.js";
 const app = initializeApp(firebaseConfig);
 const db  = getDatabase(app);
 window._db = db;
 window._dbFns = { ref, set, get, onValue, update, push, remove };
+await entrar(app, () => get(ref(db, "listaModelo")));
 window._firebaseReady = true;
 window.dispatchEvent(new Event("firebase-ready"));
 </script>

@@ -10,9 +10,11 @@
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import{getDatabase,ref,set,get,onValue,update,push,remove}from"https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 const cfg={apiKey:"AIzaSyBnU7bTrKb2jQT64aifNvuF74GJBBQzOMI",authDomain:"medicos-andrey.firebaseapp.com",databaseURL:"https://medicos-andrey-default-rtdb.firebaseio.com",projectId:"medicos-andrey",storageBucket:"medicos-andrey.firebasestorage.app",messagingSenderId:"450997342841",appId:"1:450997342841:web:682e3ec4e40f0f32e7faa8"};
+import { entrar } from "./auth-casa-sdk.js";
 const app=initializeApp(cfg);
 window._db=getDatabase(app);
 window._fn={ref,set,get,onValue,update,push,remove};
+await entrar(app,()=>get(ref(window._db,"listaModelo")));
 window.dispatchEvent(new Event("fb-ready"));
 // Se firebase não disparar em 10s, mostra erro
 setTimeout(()=>{
