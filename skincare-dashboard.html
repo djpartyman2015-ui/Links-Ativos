@@ -1083,7 +1083,17 @@ document.getElementById("zoomModal").addEventListener("click", (e)=>{
   if(e.target.id === "zoomModal") document.getElementById("zoomModal").classList.remove("open");
 });
 
-const GEMINI_API_KEY = "AQ.Ab8RN6KJ4FcNWHR4p0Yddh2kduCOqPGagABudIgAesoD6Gra5w";
+// A chave do Gemini fica só neste aparelho; nunca vai para o código publicado.
+const GEMINI_STORE = "skincare_gemini_key";
+function chaveGemini(){
+  let k = "";
+  try{ k = localStorage.getItem(GEMINI_STORE) || ""; }catch(e){}
+  if(k) return k;
+  k = (prompt("Cole a sua chave de API do Gemini. Ela fica guardada só neste aparelho.") || "").trim();
+  if(k){ try{ localStorage.setItem(GEMINI_STORE, k); }catch(e){ console.warn("Não deu para guardar a chave", e); } }
+  return k;
+}
+function esquecerChaveGemini(){ try{ localStorage.removeItem(GEMINI_STORE); }catch(e){} }
 
 function dataUrlToBase64(dataUrl){
   const [header, data] = dataUrl.split(",");
@@ -1105,6 +1115,13 @@ async function analyzeEvolution(){
   const img1 = dataUrlToBase64(PHOTOS[firstDate]);
   const img2 = dataUrlToBase64(PHOTOS[lastDate]);
 
+  const chave = chaveGemini();
+  if(!chave){
+    resultBox.style.display = "block";
+    resultBox.textContent = "Sem chave do Gemini, não dá para analisar.";
+    return;
+  }
+
   btn.disabled = true;
   btn.textContent = "Analisando...";
   resultBox.style.display = "block";
@@ -1115,7 +1132,7 @@ async function analyzeEvolution(){
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": GEMINI_API_KEY },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": chave },
         body: JSON.stringify({
           contents: [{
             parts: [
@@ -1139,6 +1156,10 @@ async function analyzeEvolution(){
     }
     if(data.error){
       resultBox.textContent = "Erro da API (status " + response.status + "): " + (data.error.message || JSON.stringify(data.error));
+      if(/api[ _]?key/i.test(data.error.message || "")){
+        esquecerChaveGemini();
+        resultBox.textContent += "\nA chave foi apagada deste aparelho. Toque de novo para colar outra.";
+      }
     } else if(data.candidates && data.candidates[0]?.content?.parts){
       const text = data.candidates[0].content.parts.filter(p=>p.text).map(p=>p.text).join("\n");
       resultBox.textContent = text || "Não consegui gerar a análise.";
