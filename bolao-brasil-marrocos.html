@@ -560,14 +560,13 @@ window.carregarAdmin = function() {
       items.sort((a,b) => a.ts - b.ts);
       let html = '<div class="palpite-card-list">';
       items.forEach((p, i) => {
-        const nomeEsc = escHtml(p.nome).replace(/'/g, "\'");
         html += '<div class="palpite-item">';
         html += '<div class="pi-num">' + (i+1) + '</div>';
         html += '<div class="pi-info">';
         html += '<div class="pi-nome">' + escHtml(p.nome) + '</div>';
         html += '<div class="pi-placar">🇧🇷 ' + p.brasil + ' × ' + p.marrocos + ' 🇲🇦</div>';
         html += '</div>';
-        html += '<button class="btn-del-palpite" onclick="apagarPalpite('' + p.id + '','' + nomeEsc + '')">🗑️ Apagar</button>';
+        html += '<button class="btn-del-palpite" data-id="' + escHtml(p.id) + '" data-nome="' + escHtml(p.nome) + '" onclick="apagarPalpite(this.dataset.id, this.dataset.nome)">🗑️ Apagar</button>';
         html += '</div>';
       });
       html += '</div>';
