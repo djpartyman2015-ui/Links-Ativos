@@ -318,15 +318,29 @@
   function showSync(msg){ syncNote.textContent = msg; syncNote.classList.add('show'); }
   function hideSync(){ syncNote.classList.remove('show'); }
 
+  // Apps novos: entram uma única vez por aparelho se ainda não estiverem na lista salva
+  const novosApps = [
+    { title: "Contas a Pagar", desc: "Fila das próximas contas a vencer, histórico com valores, cartões e gráficos por categoria.", icon: "🧾",
+      url: "https://djpartyman2015-ui.github.io/Links-Ativos/contas.html" }
+  ];
+  async function mergeNovos(list){
+    let feito = {}; try{ feito = JSON.parse(localStorage.getItem('casa_novos')||'{}'); }catch(e){}
+    const add = novosApps.filter(n => !feito[n.url] && !list.some(a => a && a.url === n.url));
+    novosApps.forEach(n => feito[n.url] = 1);
+    try{ localStorage.setItem('casa_novos', JSON.stringify(feito)); }catch(e){}
+    if(add.length){ list = list.concat(add); await persistApps(list); }
+    return list;
+  }
+
   async function fetchApps(){
     try{
       const res = await casaFetch(DB_URL, { cache: 'no-store' });
       const data = await res.json();
-      if(Array.isArray(data) && data.length) return data;
+      if(Array.isArray(data) && data.length) return await mergeNovos(data);
       if(data && typeof data === 'object'){
         // firebase pode retornar objeto indexado em vez de array
         const arr = Object.values(data).filter(Boolean);
-        if(arr.length) return arr;
+        if(arr.length) return await mergeNovos(arr);
       }
       // banco vazio: semeia com os defaults
       await persistApps(defaultApps);
