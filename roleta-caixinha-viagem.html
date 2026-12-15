@@ -88,7 +88,7 @@ h3{margin:0 0 12px}
   <div>
     <div class="eyebrow">Caixinha de viagem</div>
     <h1>Roleta<small>Cada giro vira um depósito no cofrinho da nossa viagem.</small></h1>
-    <div id="sync"><i></i><span>local</span></div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div id="sync"><i></i><span>local</span></div><button class="btn" id="mute" style="height:28px;padding:0 12px;font-size:12px"></button></div>
   </div>
   <svg class="hero-art" viewBox="0 0 120 120" fill="none" stroke="#249edc" stroke-width="1" stroke-linejoin="round"><rect width="120" height="120" rx="8" fill="#c6edf1" stroke="none"/><g><path d="M60 22l22 12v24L60 70 38 58V34z"/><path d="M38 34l22 12 22-12M60 46v24"/><path d="M22 70l16 9v18l-16-9zM22 70l16-9 16 9-16 9M38 79v18"/><path d="M70 82l14 8v14l-14-8zM70 82l14-8 14 8-14 8M84 90v14"/><path d="M12 96h96M30 108h60" stroke="#76d0f1"/></g><g stroke-width="1.4"><path d="M96 20v16M88 28h16M90 22l12 12M102 22L90 34"/></g></svg>
 </header>
@@ -194,7 +194,6 @@ h3{margin:0 0 12px}
 </nav>
 <div class="toast" id="toast"></div>
 
-<script src="auth-casa.js"></script>
 <script>
 const DB='https://medicos-andrey-default-rtdb.firebaseio.com/caixinha_viagem.json';
 const LS='roleta_caixinha_v1';
@@ -219,12 +218,12 @@ function setSync(c,t){const e=$('#sync');e.className=c;e.querySelector('span').t
 async function push(){
   S.updatedAt=Date.now();
   try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
-  try{const r=await casaFetch(DB,{method:'PUT',body:JSON.stringify(S)});if(!r.ok)throw 0;setSync('ok','sincronizado')}catch(e){setSync('err','offline')}
+  try{const r=await fetch(DB,{method:'PUT',body:JSON.stringify(S)});if(!r.ok)throw 0;setSync('ok','sincronizado')}catch(e){setSync('err','offline')}
 }
 async function pull(first){
   if(spinning)return;
   try{
-    const r=await casaFetch(DB);if(!r.ok)throw 0;
+    const r=await fetch(DB);if(!r.ok)throw 0;
     const d=await r.json();
     if(d){const n=norm(d);if(n.updatedAt>S.updatedAt){S=n;try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){};renderAll()}}
     else if(first){await push()}
@@ -238,7 +237,20 @@ function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');setT
 /* ---------- audio ---------- */
 let AC;
 function tick(f=700,d=.04,v=.05){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.type='square';o.frequency.value=f;g.gain.value=v;o.connect(g);g.connect(AC.destination);o.start();g.gain.exponentialRampToValueAtTime(.0001,AC.currentTime+d);o.stop(AC.currentTime+d)}catch(e){}}
-function fanfare(){[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tick(f,.25,.08),i*110))}
+let muted=false;try{muted=localStorage.getItem('roleta_mute')==='1'}catch(e){}
+function initAudio(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const b=AC.createBuffer(1,1,22050),s=AC.createBufferSource();s.buffer=b;s.connect(AC.destination);s.start(0)}catch(e){}}
+let NB=null;
+function clack(v=1){ // "toc" de madeira da roleta batendo no pino
+  if(muted||!AC)return;try{
+  const t=AC.currentTime;
+  if(!NB){NB=AC.createBuffer(1,AC.sampleRate*.05,AC.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3)}
+  const n=AC.createBufferSource();n.buffer=NB;const f=AC.createBiquadFilter();f.type='bandpass';f.frequency.value=1800+Math.random()*900;f.Q.value=1.2;
+  const g=AC.createGain();g.gain.value=.55*v;n.connect(f);f.connect(g);g.connect(AC.destination);n.start(t);
+  const o=AC.createOscillator(),g2=AC.createGain();o.type='triangle';o.frequency.setValueAtTime(260+Math.random()*60,t);o.frequency.exponentialRampToValueAtTime(120,t+.05);
+  g2.gain.setValueAtTime(.35*v,t);g2.gain.exponentialRampToValueAtTime(.0001,t+.06);o.connect(g2);g2.connect(AC.destination);o.start(t);o.stop(t+.07);
+  }catch(e){}}
+function whoosh(){if(muted||!AC)return;try{const t=AC.currentTime,o=AC.createOscillator(),g=AC.createGain();o.type='sawtooth';o.frequency.setValueAtTime(120,t);o.frequency.exponentialRampToValueAtTime(520,t+.5);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.08,t+.15);g.gain.exponentialRampToValueAtTime(.0001,t+.6);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+.65)}catch(e){}}
+function fanfare(){if(muted)return;[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tick(f,.25,.08),i*110))}
 
 /* ---------- wheel ---------- */
 const cv=$('#wheel'),cx=cv.getContext('2d');
@@ -268,7 +280,7 @@ function randInt(n){const u=new Uint32Array(1);crypto.getRandomValues(u);return 
 
 function spin(){
   if(spinning||!S.pool.length)return;
-  AC&&AC.state==='suspended'&&AC.resume();tick(400,.02,.01);
+  initAudio();whoosh();
   spinning=true;$('#spinBtn').disabled=true;$('#res').innerHTML='';$('#hubS').textContent='girando...';$('#hub').classList.remove('win');
   const n=S.pool.length,a=2*Math.PI/n,win=randInt(n),value=S.pool[win];
   const jitter=(Math.random()-.5)*a*.7;
@@ -284,7 +296,7 @@ function spin(){
     const p=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-p,4);
     rot=start+total*e;drawWheel();
     const i=idxAt(rot);
-    if(i!==lastI){lastI=i;$('#hubV').textContent=S.pool[i];if(now-lastT>45){tick(500+(i%7)*40,.03,.035);lastT=now}}
+    if(i!==lastI){lastI=i;$('#hubV').textContent=S.pool[i];{const sp=Math.min(1,Math.abs(p<1?(1-p)*4*(total/dur):0)/(total/dur*4)||0);const gap=34+(1-Math.pow(1-p,2))*120;if(now-lastT>gap){clack(.55+.45*(1-p));lastT=now}}}
     if(p<1)requestAnimationFrame(f);else done(win,value);
   })(t0);
 }
@@ -396,6 +408,8 @@ $('#clearPool').onclick=()=>{if(confirm('Esvaziar a roleta?')){S.pool=[];push();
 $('#exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'}));a.download='roleta-caixinha-'+new Date().toISOString().slice(0,10)+'.json';a.click()};
 $('#imp').onclick=()=>$('#file').click();
 $('#file').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{S=norm(JSON.parse(t));push();renderAll();toast('Importado')}catch(x){toast('Arquivo inválido')}})};
+function renderMute(){$('#mute').textContent=muted?'🔇 Som desligado':'🔊 Som ligado'}
+$('#mute').onclick=()=>{muted=!muted;try{localStorage.setItem('roleta_mute',muted?'1':'0')}catch(e){}renderMute();if(!muted){initAudio();clack()}};renderMute();
 addEventListener('resize',sizeCv);$('#bMes').value=new Date().toISOString().slice(0,7);
 
 /* ---------- init ---------- */
