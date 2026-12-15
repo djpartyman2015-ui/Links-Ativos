@@ -1292,6 +1292,7 @@ function formInv(id){
   <div class="two">
     <div class="field"><label>Data do investimento (início)</label><input id="v_ini" type="date" value="${i.inicio||(id?'':hojeLocal())}"></div>
     <div class="field"><label>Vencimento / resgate (opcional)</label><input id="v_venc" type="date" value="${i.vencimento||''}"></div></div>
+  ${id?'':`<label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:-2px 0 12px;cursor:pointer"><input type="checkbox" id="v_lanc" checked style="width:auto;margin:0"> Lançar o valor aplicado como saída em Investimentos (aporte inicial)</label>`}
   ${i.atualizadoEm?`<div class="blabel" style="margin:-2px 0 10px"><span>Atualizado pela última vez em ${new Date(i.atualizadoEm+'T12:00').toLocaleDateString('pt-BR')}</span></div>`:''}
   <button class="btn" onclick="gravarInv('${id||''}')">${id?'Salvar alterações':'Adicionar ativo'}</button>
   ${id?`
@@ -2118,17 +2119,28 @@ async function exportarExcel(){
     toast('Excel gerado');
   }catch(e){ toast('Não deu para gerar o Excel.'); }
 }
-function gravarInv(id){
+async function gravarInv(id){
   const nome=document.getElementById('v_nome').value.trim();
   if(!nome){ toast('Informe o nome do ativo'); return; }
-  salvar('investimentos',{nome,tipo:document.getElementById('v_tipo').value,
+  const obj={nome,tipo:document.getElementById('v_tipo').value,
     corretora:document.getElementById('v_corretora').value.trim(),
     aplicado:num(document.getElementById('v_apl').value),
     atual:num(document.getElementById('v_atu').value),
     inicio:document.getElementById('v_ini').value||null,
     vencimento:document.getElementById('v_venc').value||null,
-    atualizadoEm:hoje()}, id||null);
+    atualizadoEm:hoje()};
+  const lanc=!id && obj.aplicado>0 && (document.getElementById('v_lanc')||{}).checked;
+  if(id){ salvar('investimentos',obj,id); fechar(); return; }
   fechar();
+  try{
+    const r=await api('investimentos','POST',obj);
+    if(lanc && r && r.name){
+      const dt=obj.inicio||hojeLocal();
+      await api(`investimentos/${r.name}/historico`,'POST',{data:dt,valor:obj.aplicado});
+      await api('lancamentos','POST',{tipo:'despesa',valor:obj.aplicado,desc:'Aporte — '+nome,cat:'Investimentos',data:dt,conta:obj.corretora||'',pago:true,origem:'aporte'});
+    }
+    await carregar(); toast(lanc?'Ativo criado e aporte lançado':'Registro adicionado');
+  }catch(e){ toast('Não deu para salvar.'); }
 }
 function formLim(id){
   const l=id?dados.limites[id]:{};
