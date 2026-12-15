@@ -273,6 +273,13 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
       </div>
       <table class="tbl" id="tabProventos"></table>
     </div>
+    <div class="card" id="vencCard" style="display:none">
+      <h2>Próximos vencimentos<small>quando o resgate acontece</small></h2>
+      <div class="mini" style="grid-template-columns:1fr;margin-bottom:10px">
+        <div><span>Valor hoje dos ativos com vencimento</span><b class="num" id="vcTotal">—</b></div>
+      </div>
+      <div id="vcLista"></div>
+    </div>
     <div class="card" id="encCard" style="display:none">
       <h2>Ativos encerrados<small>resultado realizado</small></h2>
       <div class="mini" style="grid-template-columns:repeat(2,1fr);margin-bottom:10px">
@@ -305,6 +312,7 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
           <option value="nome">Nome (A-Z)</option>
           <option value="atualizado">Mais desatualizado primeiro</option>
           <option value="rendimento">Maior rendimento (%)</option>
+          <option value="vencimento">Próximo vencimento</option>
         </select>
         <div id="listaInv"></div>
       </div>
@@ -819,6 +827,7 @@ function renderInv(){
   renderRendMensal();
   renderProventos(ivs);
   renderEncerrados();
+  renderVencimentos(ivs);
 
   const porTipo={}; ivs.forEach(([,i])=>porTipo[i.tipo]=(porTipo[i.tipo]||0)+(+i.atual||0));
   const ord=Object.entries(porTipo).sort((a,b)=>b[1]-a[1]);
@@ -839,7 +848,8 @@ function renderInv(){
     corretora:(a,b)=>(a[1].corretora||'').localeCompare(b[1].corretora||'','pt-BR')||a[1].nome.localeCompare(b[1].nome,'pt-BR'),
     nome:(a,b)=>a[1].nome.localeCompare(b[1].nome,'pt-BR'),
     atualizado:(a,b)=>diasDesde(b[1])-diasDesde(a[1]),
-    rendimento:(a,b)=>rend(b[1])-rend(a[1])
+    rendimento:(a,b)=>rend(b[1])-rend(a[1]),
+    vencimento:(a,b)=>(a[1].vencimento||'9999').localeCompare(b[1].vencimento||'9999')||(+b[1].atual||0)-(+a[1].atual||0)
   };
   document.getElementById('listaInv').innerHTML = ivs.length? [...ivs].sort(ordenadores[ordem]||ordenadores.valor_desc).map(([id,i])=>{
     const g=(+i.atual||0)-(+i.aplicado||0), pc=i.aplicado?g/+i.aplicado*100:0;
@@ -850,6 +860,7 @@ function renderInv(){
     return `<div class="item" onclick="abrir('inv','${id}')">
       <div class="ic" style="background:${COR_INV[i.tipo]||'#132B4C'}22">${ICONE_INV[i.tipo]||'📊'}</div><div class="txt"><b>${esc(i.nome)}</b><span>${i.tipo}${i.corretora?' · '+esc(i.corretora):''}
         ${desatualizado?`<span class="tag" style="background:#FBF0E0;color:#8F5310">atualizar (${dataTxt})</span>`:`<span class="tag of">${dataTxt}</span>`}
+        ${i.vencimento?(()=>{const v=txtVenc(i.vencimento); return `<span class="tag" style="background:${v.bg};color:${v.cor}">vence ${new Date(i.vencimento+'T12:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit'})} · ${v.quando}</span>`;})():''}
         ${i.proventos?`<span class="tag of" style="background:#E7F3EF;color:#0D7A62">proventos ${yoc.toFixed(1).replace('.',',')}%</span>`:''}</span></div>
       <div class="val">${brlc(i.atual)}<br><span class="${g>=0?'pos':'neg'}" style="font-size:10.5px">${g>=0?'+':''}${pc.toFixed(1)}%</span></div></div>`;
   }).join('') : '<div class="empty"><b>Nenhum ativo cadastrado</b>Adicione onde seu dinheiro está aplicado.</div>';
@@ -1278,7 +1289,9 @@ function formInv(id){
   <div class="two">
     <div class="field"><label>Valor aplicado</label><input id="v_apl" inputmode="decimal" placeholder="0,00" value="${i.aplicado?String(i.aplicado).replace('.',','):''}"></div>
     <div class="field"><label>Valor hoje</label><input id="v_atu" inputmode="decimal" placeholder="0,00" value="${i.atual?String(i.atual).replace('.',','):''}"></div></div>
-  <div class="field"><label>Data do investimento (início)</label><input id="v_ini" type="date" value="${i.inicio||(id?'':hojeLocal())}"></div>
+  <div class="two">
+    <div class="field"><label>Data do investimento (início)</label><input id="v_ini" type="date" value="${i.inicio||(id?'':hojeLocal())}"></div>
+    <div class="field"><label>Vencimento / resgate (opcional)</label><input id="v_venc" type="date" value="${i.vencimento||''}"></div></div>
   ${i.atualizadoEm?`<div class="blabel" style="margin:-2px 0 10px"><span>Atualizado pela última vez em ${new Date(i.atualizadoEm+'T12:00').toLocaleDateString('pt-BR')}</span></div>`:''}
   <button class="btn" onclick="gravarInv('${id||''}')">${id?'Salvar alterações':'Adicionar ativo'}</button>
   ${id?`
@@ -1332,7 +1345,7 @@ function formInv(id){
     <label>Resgatar ou encerrar este ativo</label>
     <div class="two">
       <input id="rg_valor" inputmode="decimal" placeholder="Valor sacado (R$)">
-      <input id="rg_data" type="date" value="${hojeLocal()}">
+      <input id="rg_data" type="date" value="${i.vencimento&&i.vencimento<=hojeLocal()?i.vencimento:hojeLocal()}">
     </div>
     <div class="two" style="margin-top:6px">
       <button class="btn ghost sm" onclick="resgatarParcial('${id}')">Resgatar parte</button>
@@ -1439,6 +1452,28 @@ function renderMesesFaltando(){
     +(r.sem?`<div class="blabel" style="margin-top:10px"><span>${r.sem} lançamento${r.sem>1?'s':''} sem conta preenchida não entram na conferência.</span></div>`:'')
     +`<div class="blabel" style="margin-top:8px"><span>De ${rotMes(desde)} até ${rotMes(ate)}, pela data (vencimento) dos lançamentos. Para um cartão novo, toque em "Definir início" com o mês da primeira fatura: os meses anteriores não contam. Aportes e resgates ficam de fora. Cartões com o mesmo nome de conta (ex.: "Itaú") aparecem juntos.</span></div>`
     +(r.lista.length?`<div style="margin-top:10px"><button class="btn ghost sm" onclick="navigator.clipboard.writeText(window._mfTexto).then(()=>toast('Lista copiada'))">Copiar lista</button></div>`:'');
+}
+/* ---------- vencimento dos ativos ---------- */
+const diasAte=d=>Math.round((new Date(d+'T12:00')-new Date(hojeLocal()+'T12:00'))/86400000);
+function txtVenc(d){
+  const n=diasAte(d);
+  const quando=n>1?`em ${n} dias`:n===1?'amanhã':n===0?'hoje':n===-1?'venceu ontem':`venceu há ${-n} dias`;
+  return {n,quando,cor:n<0?'#BE4028':n<=30?'#8F5310':'#2F6FB5',bg:n<0?'#FBE7E2':n<=30?'#FBF0E0':'#E6EEF8'};
+}
+function renderVencimentos(ivs){
+  const card=document.getElementById('vencCard'); if(!card) return;
+  const lst=ivs.filter(([,i])=>i.vencimento).sort((a,b)=>a[1].vencimento.localeCompare(b[1].vencimento));
+  if(!lst.length){ card.style.display='none'; return; }
+  card.style.display='block';
+  const tot=lst.reduce((s,[,i])=>s+(+i.atual||0),0);
+  document.getElementById('vcTotal').textContent=brl(tot);
+  document.getElementById('vcLista').innerHTML=lst.map(([id,i])=>{
+    const v=txtVenc(i.vencimento), g=(+i.atual||0)-(+i.aplicado||0);
+    return `<div class="item" onclick="abrir('inv','${id}')">
+      <div class="ic" style="background:${COR_INV[i.tipo]||'#132B4C'}22">${ICONE_INV[i.tipo]||'📊'}</div>
+      <div class="txt"><b>${esc(i.nome)}</b><span>${new Date(i.vencimento+'T12:00').toLocaleDateString('pt-BR')} · <span class="tag" style="background:${v.bg};color:${v.cor}">${v.quando}</span></span></div>
+      <div class="val">${brlc(i.atual)}<br><span class="${g>=0?'pos':'neg'}" style="font-size:10.5px">${g>=0?'+':''}${brlc(g)}</span></div></div>`;
+  }).join('');
 }
 /* ---------- resgate parcial / encerramento de ativo ---------- */
 function realizadoTotal(){
@@ -2057,6 +2092,7 @@ function gravarInv(id){
     aplicado:num(document.getElementById('v_apl').value),
     atual:num(document.getElementById('v_atu').value),
     inicio:document.getElementById('v_ini').value||null,
+    vencimento:document.getElementById('v_venc').value||null,
     atualizadoEm:hoje()}, id||null);
   fechar();
 }
