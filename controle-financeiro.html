@@ -1399,21 +1399,34 @@ async function registrarProvento(id){
 const NM_MES=['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
 const rotMes=m=>NM_MES[+m.slice(5,7)-1]+'/'+m.slice(2,4);
 const chaveConta=n=>(n||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+/* "MP" e qualquer nome com "Mercado Pago" são o mesmo cartão; uniões manuais ficam em contas/{chave}.unir */
+const aliasConta=k=>(k==='mp'||k.includes('mercadopago'))?'mercadopago':k;
+function destinoConta(k){
+  let d=k;
+  for(let n=0;n<6;n++){ const u=((dados.contas||{})[d]||{}).unir, nx=u||aliasConta(d); if(!nx||nx===d) break; d=nx; }
+  return d;
+}
 function mesesFaltando(desde,ate){
   const mesesDe=(ini)=>{ const r=[]; for(let m=ini; m<=ate; ){ r.push(m); let a=+m.slice(0,4), n=+m.slice(5,7)+1; if(n>12){a++;n=1;} m=a+'-'+String(n).padStart(2,'0'); } return r; };
-  const por={}, sem={n:0};
+  const grupos={}, sem={n:0};
   lancArray().forEach(l=>{
     if(l.origem==='aporte'||l.origem==='resgate') return;
     const nome=(l.conta||'').trim();
     if(!nome){ sem.n++; return; }
-    const k=chaveConta(nome); if(!k) return;
-    const o=por[k]=por[k]||{k,nome,qtd:0,meses:new Set()};
-    o.qtd++; o.meses.add((l.data||'').slice(0,7));
+    const k0=chaveConta(nome); if(!k0) return;
+    const k=destinoConta(k0);
+    const g=grupos[k]=grupos[k]||{k,nome:'',qtd:0,meses:new Set(),partes:{}};
+    const pt=g.partes[k0]=g.partes[k0]||{k:k0,nome,qtd:0};
+    pt.qtd++; g.qtd++; g.meses.add((l.data||'').slice(0,7));
   });
-  const lista=Object.values(por).map(o=>{
-    const ini=((dados.contas||{})[o.k]||{}).inicio||'';
+  const lista=Object.values(grupos).map(g=>{
+    const ps=Object.values(g.partes).sort((x,y)=>y.qtd-x.qtd);
+    const nomeDest=(dados.contas[g.k]||{}).nome;
+    const ini=((dados.contas||{})[g.k]||{}).inicio||'';
     const de=(ini&&ini>desde)?ini:desde;
-    return {k:o.k,nome:o.nome,qtd:o.qtd,primeiro:[...o.meses].sort()[0],inicio:ini,falta:mesesDe(de).filter(m=>!o.meses.has(m))};
+    return {k:g.k,nome:(ps.find(x=>x.k===g.k)||ps[0]).nome||nomeDest,qtd:g.qtd,primeiro:[...g.meses].sort()[0],inicio:ini,
+      partes:ps.length>1?ps.map(x=>({...x,manual:!!((dados.contas||{})[x.k]||{}).unir})):[],
+      falta:mesesDe(de).filter(m=>!g.meses.has(m))};
   }).sort((a,b)=>b.qtd-a.qtd);
   return {lista,sem:sem.n};
 }
@@ -1424,6 +1437,11 @@ function abrirMesesFaltando(){
   document.getElementById('sheet').classList.add('on');
   renderMesesFaltando();
 }
+async function gravarConta(k,obj){
+  await api('contas','PATCH',obj,k);
+  const at=dados.contas[k]=dados.contas[k]||{};
+  Object.keys(obj).forEach(c=>{ if(obj[c]===null) delete at[c]; else at[c]=obj[c]; });
+}
 async function definirInicioConta(k){
   const c=(window._mfContas||{})[k]; if(!c) return;
   const v=prompt(`Primeiro mês de fatura de "${c.nome}" (AAAA-MM, ex.: 2026-08).\nOs meses anteriores deixam de contar como faltando. Deixe vazio para remover.`, c.inicio||c.primeiro||'');
@@ -1431,11 +1449,25 @@ async function definirInicioConta(k){
   const t=v.trim();
   if(t && !/^\d{4}-(0[1-9]|1[0-2])$/.test(t)){ toast('Use o formato AAAA-MM, ex.: 2026-08'); return; }
   try{
-    if(t) await api('contas','PUT',{nome:c.nome,inicio:t},k); else await api('contas','DELETE',null,k);
-    if(t) dados.contas[k]={nome:c.nome,inicio:t}; else delete dados.contas[k];
+    await gravarConta(k,{nome:c.nome,inicio:t||null});
     toast(t?'Início salvo':'Início removido');
     if(document.getElementById('mf_corpo')) renderMesesFaltando();
   }catch(e){ toast('Não deu para salvar o início.'); }
+}
+async function unirConta(k){
+  const c=(window._mfContas||{})[k]; if(!c) return;
+  const outras=Object.values(window._mfContas).filter(x=>x.k!==k);
+  if(!outras.length){ toast('Não há outro cartão para unir'); return; }
+  const v=prompt(`Unir "${c.nome}" a qual cartão?\n`+outras.map((x,i)=>`${i+1}) ${x.nome}`).join('\n')+'\n\nDigite o número:');
+  if(v===null) return;
+  const alvo=outras[(+v.trim())-1];
+  if(!alvo){ toast('Número inválido'); return; }
+  try{ await gravarConta(k,{nome:c.nome,unir:alvo.k}); toast('Cartões unidos'); renderMesesFaltando(); }
+  catch(e){ toast('Não deu para unir.'); }
+}
+async function separarConta(k){
+  try{ await gravarConta(k,{unir:null}); toast('Cartão separado'); renderMesesFaltando(); }
+  catch(e){ toast('Não deu para separar.'); }
 }
 function renderMesesFaltando(){
   const desde=document.getElementById('mf_desde').value||'2026-01', ate=hojeLocal().slice(0,7);
@@ -1445,12 +1477,14 @@ function renderMesesFaltando(){
   document.getElementById('mf_corpo').innerHTML=(r.lista.length? r.lista.map(c=>`<div style="padding:10px 0;border-bottom:1px solid var(--line)">
       <div class="blabel" style="margin:0 0 6px"><span><b>${esc(c.nome)}</b> · ${c.qtd} lançamento${c.qtd>1?'s':''} · primeiro em ${rotMes(c.primeiro)}</span>
         <b class="num ${c.falta.length?'neg':'pos'}">${c.falta.length?c.falta.length+' faltando':'completo'}</b></div>
+      ${c.partes.length?`<div class="blabel" style="margin:0 0 6px;flex-wrap:wrap;gap:4px 10px"><span>Inclui: ${c.partes.map(x=>`${esc(x.nome)} (${x.qtd})${x.manual?` <a href="#" onclick="separarConta('${x.k}');return false" style="color:var(--out)">separar</a>`:''}`).join(' · ')}</span></div>`:''}
       ${c.falta.length?`<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">${c.falta.map(m=>`<span class="tag" style="background:#FBF0E0;color:#8F5310">${rotMes(m)}</span>`).join('')}</div>`:''}
-      <div class="blabel" style="margin:0"><span>${c.inicio?'Cartão começou em <b>'+rotMes(c.inicio)+'</b>':'Início do cartão não definido'}</span>
-        <button class="btn ghost sm" style="padding:4px 10px" onclick="definirInicioConta('${c.k}')">${c.inicio?'Alterar início':'Definir início'}</button></div></div>`).join('')
+      <div class="blabel" style="margin:0;gap:6px;flex-wrap:wrap"><span>${c.inicio?'Começou em <b>'+rotMes(c.inicio)+'</b>':'Início não definido'}</span>
+        <span style="display:flex;gap:6px"><button class="btn ghost sm" style="padding:4px 10px" onclick="definirInicioConta('${c.k}')">${c.inicio?'Alterar início':'Definir início'}</button>
+        <button class="btn ghost sm" style="padding:4px 10px" onclick="unirConta('${c.k}')">Unir a outro</button></span></div></div>`).join('')
       : '<div class="empty">Nenhum lançamento com conta ou cartão preenchido.</div>')
     +(r.sem?`<div class="blabel" style="margin-top:10px"><span>${r.sem} lançamento${r.sem>1?'s':''} sem conta preenchida não entram na conferência.</span></div>`:'')
-    +`<div class="blabel" style="margin-top:8px"><span>De ${rotMes(desde)} até ${rotMes(ate)}, pela data (vencimento) dos lançamentos. Para um cartão novo, toque em "Definir início" com o mês da primeira fatura: os meses anteriores não contam. Aportes e resgates ficam de fora. Cartões com o mesmo nome de conta (ex.: "Itaú") aparecem juntos.</span></div>`
+    +`<div class="blabel" style="margin-top:8px"><span>De ${rotMes(desde)} até ${rotMes(ate)}, pela data (vencimento) dos lançamentos. "MP" e "Mercado Pago" já contam como o mesmo cartão; para outros nomes use "Unir a outro". Para um cartão novo, "Definir início" com o mês da primeira fatura. Aportes e resgates ficam de fora.</span></div>`
     +(r.lista.length?`<div style="margin-top:10px"><button class="btn ghost sm" onclick="navigator.clipboard.writeText(window._mfTexto).then(()=>toast('Lista copiada'))">Copiar lista</button></div>`:'');
 }
 /* ---------- vencimento dos ativos ---------- */
