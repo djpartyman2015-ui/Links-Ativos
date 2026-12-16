@@ -237,6 +237,20 @@
     background:var(--rust); color:#fff; border:2px solid var(--surface); font-size:12px; line-height:1;
     display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0; font-weight:700;
   }
+  .receita-item{
+    display:flex; justify-content:space-between; align-items:flex-start; gap:8px;
+    padding:6px 0; border-bottom:1px dashed var(--border);
+  }
+  .receita-item:last-child{ border-bottom:none; }
+  .receita-item .txt{ flex:1; }
+  .receita-remove{
+    background:none; border:none; color:var(--ink-muted); cursor:pointer; font-size:14px; padding:2px 4px; flex-shrink:0;
+  }
+  .receita-remove:hover{ color:var(--rust); }
+  .btn-add-receita{
+    margin-top:6px; background:none; border:none; color:var(--teal-dark); font-weight:700; font-size:13px;
+    cursor:pointer; padding:4px 0;
+  }
   .consulta-top{ display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
   .icon-btn{
     background:none; border:none; color:var(--ink-muted); cursor:pointer; font-size:15px; padding:4px;
@@ -1212,6 +1226,11 @@ function renderMedico(content){
   content.innerHTML = html;
 }
 
+function receitasDeConsulta(c){
+  if(c.receitas && c.receitas.length) return c.receitas;
+  if(c.receita_texto) return [c.receita_texto];
+  return [];
+}
 function consultaCardHtml(id,c){
   let anexosHtml = '';
   if(c.anexos && c.anexos.length){
@@ -1222,6 +1241,10 @@ function consultaCardHtml(id,c){
       return `<div class="anexo-item">${item}<button type="button" class="anexo-remove" onclick="confirmarExcluirAnexoConsulta('${id}',${i})" title="Remover anexo">✕</button></div>`;
     }).join('') + `</div>`;
   }
+  const receitasList = receitasDeConsulta(c);
+  const receitasHtml = receitasList.length
+    ? receitasList.map((r,i)=>`<div class="receita-item"><div class="txt">${esc(r)}</div><button type="button" class="receita-remove" onclick="confirmarExcluirReceita('${id}',${i})" title="Remover esta receita">✕</button></div>`).join('')
+    : `<div class="txt empty">sem receita registrada</div>`;
   return `<div class="consulta">
     <div class="consulta-card">
       <div class="consulta-top">
@@ -1233,11 +1256,66 @@ function consultaCardHtml(id,c){
       </div>
       <div class="label">Observações</div>
       <div class="txt ${!c.observacoes ? 'empty':''}">${c.observacoes ? esc(c.observacoes) : 'sem observações'}</div>
-      <div class="label">Receita</div>
-      <div class="txt ${!c.receita_texto ? 'empty':''}">${c.receita_texto ? esc(c.receita_texto) : 'sem receita registrada'}</div>
+      <div class="label">Receita${receitasList.length>1 ? 's ('+receitasList.length+')' : ''}</div>
+      ${receitasHtml}
+      <button type="button" class="btn-add-receita" onclick="abrirAdicionarReceitaModal('${id}')">+ Adicionar receita</button>
       ${anexosHtml ? `<div class="label">Anexos</div>${anexosHtml}` : ''}
     </div>
   </div>`;
+}
+function abrirAdicionarReceitaModal(consultaId){
+  openModal(`
+    <h3>Adicionar receita</h3>
+    <div class="field"><textarea id="nova_receita_texto" placeholder="Medicamentos prescritos, dosagem..."></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarNovaReceita('${consultaId}')">Salvar</button>
+    </div>
+  `);
+}
+async function salvarNovaReceita(consultaId){
+  const texto = document.getElementById('nova_receita_texto').value.trim();
+  if(!texto){ toast('Digite o texto da receita'); return; }
+  const c = consultas[consultaId];
+  const receitasAtuais = receitasDeConsulta(c).slice();
+  receitasAtuais.push(texto);
+  const updated = {...c, receitas:receitasAtuais};
+  delete updated.receita_texto;
+  try{
+    await dbPut('consultas/'+consultaId, updated);
+    consultas[consultaId] = updated;
+    closeModal();
+    render();
+    toast('Receita adicionada');
+  }catch(err){
+    toast('Erro ao salvar. Tente novamente.');
+  }
+}
+function confirmarExcluirReceita(consultaId, idx){
+  openModal(`
+    <h3>Remover receita?</h3>
+    <p style="font-size:14px;color:var(--ink-muted);">Essa receita será removida desta consulta. Essa ação não pode ser desfeita.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+      <button class="btn btn-danger" onclick="excluirReceita('${consultaId}',${idx})">Remover</button>
+    </div>
+  `);
+}
+async function excluirReceita(consultaId, idx){
+  const c = consultas[consultaId];
+  const receitasAtuais = receitasDeConsulta(c).slice();
+  receitasAtuais.splice(idx,1);
+  const updated = {...c, receitas:receitasAtuais};
+  delete updated.receita_texto;
+  try{
+    await dbPut('consultas/'+consultaId, updated);
+    consultas[consultaId] = updated;
+    closeModal();
+    render();
+    toast('Receita removida');
+  }catch(err){
+    toast('Erro ao salvar. Tente novamente.');
+  }
 }
 
 function verAnexo(consultaId, idx){
@@ -1432,7 +1510,7 @@ function openEditarConsultaModal(id){
     <h3>Editar consulta</h3>
     <div class="field"><label>Data</label><input id="c_data" type="date" value="${c.data||''}"></div>
     <div class="field"><label>Observações</label><textarea id="c_obs">${esc(c.observacoes||'')}</textarea></div>
-    <div class="field"><label>Receita</label><textarea id="c_receita">${esc(c.receita_texto||'')}</textarea></div>
+    <div class="field-hint" style="margin:-6px 0 10px;">Para adicionar ou remover receitas, use o botão "+ Adicionar receita" e o ✕ de cada receita na consulta.</div>
     ${anexoUploadHtml('c_anexos','c_anexos_cam','anexosHint','handleAnexos')}
     <div class="modal-actions">
       <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -1444,12 +1522,11 @@ function openEditarConsultaModal(id){
 async function salvarEdicaoConsulta(id){
   const data = document.getElementById('c_data').value;
   const obs = document.getElementById('c_obs').value.trim();
-  const receita = document.getElementById('c_receita').value.trim();
   if(!data){ toast('Selecione a data da consulta'); return; }
   const btn = document.getElementById('salvarConsultaBtn');
   btn.textContent = 'Salvando...'; btn.disabled = true;
   try{
-    const updated = {...consultas[id], data, observacoes:obs, receita_texto:receita, anexos:pendingAnexos};
+    const updated = {...consultas[id], data, observacoes:obs, anexos:pendingAnexos};
     await dbPut('consultas/'+id, updated);
     consultas[id] = updated;
     closeModal();
@@ -1524,7 +1601,7 @@ async function salvarNovaConsulta(medicoId){
   const btn = document.getElementById('salvarConsultaBtn');
   btn.textContent = 'Salvando...'; btn.disabled = true;
 
-  const nova = { medico_id:medicoId, data, observacoes:obs, receita_texto:receita, anexos:pendingAnexos, criado_em:new Date().toISOString() };
+  const nova = { medico_id:medicoId, data, observacoes:obs, receitas:(receita?[receita]:[]), anexos:pendingAnexos, criado_em:new Date().toISOString() };
   try{
     const res = await dbPost('consultas', nova);
     consultas[res.name] = nova;
