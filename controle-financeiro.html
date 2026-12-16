@@ -1319,13 +1319,13 @@ function formInv(id){
     ${cripto&&totQ?`<div class="blabel" style="margin:0 0 6px"><span>Comprado: <b>${fmtQtd(totQ)}</b> · preço médio <b>${brl(totV/totQ)}</b></span></div>`:''}
     <div style="max-height:${cripto?'260':'130'}px;overflow:auto">
       ${hist.map(h=>cripto?`<div style="margin:0 0 10px">
-        <div class="blabel" style="margin:0 0 4px"><span>${new Date(h.data+'T12:00').toLocaleDateString('pt-BR')}</span><b class="num pos">+${brl(h.valor)}</b></div>
+        <div class="blabel" style="margin:0 0 4px"><span>${new Date(h.data+'T12:00').toLocaleDateString('pt-BR')}</span><button class="num pos" title="Editar valor" onclick="editarValorAporte('${id}','${h.k}')" style="font:inherit;font-weight:700;color:inherit">+${brl(h.valor)} ✎</button></div>
         <div style="display:flex;gap:6px;align-items:center">
           <input id="apc_${h.k}" inputmode="decimal" placeholder="Cotação (R$)" value="${h.cotacao?String(h.cotacao).replace('.',','):''}" style="flex:1;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;text-align:right;background:#FBFCFD">
           <input id="apq_${h.k}" inputmode="decimal" placeholder="Quantidade" value="${h.qtd?fmtQtd(h.qtd):''}" style="flex:1;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;text-align:right;background:#FBFCFD">
           <button onclick="editarAporte('${id}','${h.k}')" title="Salvar" aria-label="Salvar" style="color:var(--in);font-size:18px;font-weight:700;padding:0 6px">✓</button>
         </div></div>`
-        :`<div class="blabel" style="margin:0 0 6px"><span>${new Date(h.data+'T12:00').toLocaleDateString('pt-BR')}</span><b class="num pos">+${brl(h.valor)}</b></div>`).join('')}
+        :`<div class="blabel" style="margin:0 0 6px"><span>${new Date(h.data+'T12:00').toLocaleDateString('pt-BR')}</span><button class="num pos" title="Editar valor" onclick="editarValorAporte('${id}','${h.k}')" style="font:inherit;font-weight:700;color:inherit">+${brl(h.valor)} ✎</button></div>`).join('')}
     </div>
     ${cripto?'<div class="blabel" style="margin:2px 0 0"><span>Preencha cotação e/ou quantidade e toque em ✓. Se faltar uma, o app calcula pela outra.</span></div>':''}`:''}
   <div class="field" style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
@@ -1620,6 +1620,26 @@ async function editarAporte(id,k){
   try{
     await api(`investimentos/${id}/historico`,'PATCH',{cotacao:cot,qtd},k);
     await carregar(); toast('Aporte atualizado'); abrir('inv',id);
+  }catch(e){ toast('Não deu para salvar.'); }
+}
+async function editarValorAporte(id,k){
+  const i=dados.investimentos[id], h=i&&i.historico&&i.historico[k]; if(!h) return;
+  const dt=new Date(h.data+'T12:00').toLocaleDateString('pt-BR');
+  const r=prompt('Novo valor do aporte de '+dt+' (R$):',String(+h.valor||0).replace('.',','));
+  if(r===null) return;
+  const v=num(r); if(!(v>0)){ toast('Valor inválido'); return; }
+  const antigo=+h.valor||0, d=r2p(v-antigo);
+  if(!d){ return; }
+  const corpo={valor:v};
+  if(+h.qtd) corpo.cotacao=r2p(v/(+h.qtd)); else if(+h.cotacao) corpo.qtd=+(v/(+h.cotacao)).toFixed(8);
+  try{
+    await api(`investimentos/${id}/historico`,'PATCH',corpo,k);
+    await api('investimentos','PATCH',{aplicado:r2p((+i.aplicado||0)+d),atual:r2p((+i.atual||0)+d)},id);
+    const lc=lancArray().find(l=>l.origem==='aporte'&&l.data===h.data&&l.desc==='Aporte — '+i.nome&&Math.abs((+l.valor||0)-antigo)<0.005);
+    if(lc) await api('lancamentos','PATCH',{valor:v},lc.id);
+    await carregar();
+    toast(lc?'Aporte, aplicado e lançamento atualizados':'Aporte atualizado — o lançamento não foi achado, ajuste-o à mão');
+    abrir('inv',id);
   }catch(e){ toast('Não deu para salvar.'); }
 }
 async function registrarAporte(id){
