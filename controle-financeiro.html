@@ -54,6 +54,13 @@ main{padding:12px 10px 6px;max-width:960px;margin:0 auto}
 .card h2{font-size:13px;font-weight:600;margin:0 0 9px;display:flex;justify-content:space-between;align-items:center}
 .card h2 small{font-weight:500;color:var(--muted);font-size:11px;font-family:Inter}
 .card h2 button{font-size:11px;font-weight:600;color:var(--brand)}
+/* cards recolhíveis da aba Investir */
+#tab-inv .card>h2{justify-content:flex-start;gap:7px;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+#tab-inv .card>h2>:last-child{margin-left:auto}
+#tab-inv .card>h2::before{content:"";flex:none;width:6px;height:6px;margin:0 3px 2px 2px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(45deg);transition:transform .18s}
+#tab-inv .card.fechado>h2{margin-bottom:0}
+#tab-inv .card.fechado>h2::before{transform:rotate(-45deg);margin-bottom:0}
+#tab-inv .card.fechado>:not(h2){display:none!important}
 .empty{color:var(--muted);font-size:12.5px;text-align:center;padding:16px 6px}
 .empty b{display:block;color:var(--ink);font-weight:600;margin-bottom:3px}
 
@@ -2158,6 +2165,39 @@ function gravarLim(id){
 }
 
 /* ==================== INÍCIO ==================== */
+/* Cards da aba Investir: clique no título recolhe/expande; o estado fica salvo neste aparelho */
+(function(){
+  const K='fin_colapso_inv';
+  const titulo=h=>(h.childNodes[0]&&h.childNodes[0].textContent||'').trim();
+  const lerSalvo=()=>{ try{ return JSON.parse(localStorage.getItem(K)||'[]'); }catch(e){ return []; } };
+  const gravarSalvo=a=>{ try{ localStorage.setItem(K,JSON.stringify(a)); }catch(e){} };
+  function aplicar(){
+    const fechados=lerSalvo();
+    document.querySelectorAll('#tab-inv .card>h2').forEach(h=>{
+      h.setAttribute('role','button'); h.setAttribute('tabindex','0');
+      const c=h.parentElement, f=fechados.includes(titulo(h));
+      c.classList.toggle('fechado',f); h.setAttribute('aria-expanded',f?'false':'true');
+    });
+  }
+  function alternar(h){
+    const c=h.parentElement, f=c.classList.toggle('fechado');
+    h.setAttribute('aria-expanded',f?'false':'true');
+    const t=titulo(h), a=lerSalvo().filter(x=>x!==t); if(f) a.push(t); gravarSalvo(a);
+    if(!f) setTimeout(()=>{ try{ Object.values(Chart.instances).forEach(ch=>ch.resize()); }catch(e){} },30);
+  }
+  const sec=document.getElementById('tab-inv');
+  sec.addEventListener('click',e=>{
+    const h=e.target.closest('.card>h2'); if(!h||!sec.contains(h)) return;
+    if(e.target.closest('button,select,a,input')) return;
+    alternar(h);
+  });
+  sec.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'&&e.key!==' ') return;
+    const h=e.target.closest('.card>h2'); if(!h||e.target!==h) return;
+    e.preventDefault(); alternar(h);
+  });
+  aplicar();
+})();
 /* O Firebase mantém a sessão sozinho entre visitas; onAuthStateChanged acima cuida do login automático */
 </script>
 </body>
