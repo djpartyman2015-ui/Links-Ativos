@@ -1222,7 +1222,7 @@ function exportarCSV(){
 function fechar(){ document.getElementById('sheet').classList.remove('on'); }
 function abrir(tipo,id){
   document.getElementById('sheetBody').innerHTML =
-    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):tipo==='enc'?formEnc(id):formLim(id);
+    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):tipo==='enc'?formEnc(id):tipo==='encEdit'?formEncEdit(id):formLim(id);
   document.getElementById('sheet').classList.add('on');
 }
 function formLanc(id){
@@ -1587,8 +1587,40 @@ function renderEncerrados(){
   document.getElementById('enLista').innerHTML=encs.length? encs.map(([id,e])=>`<div class="item" onclick="abrir('enc','${id}')">
     <div class="ic" style="background:${COR_INV[e.tipo]||'#132B4C'}22">${ICONE_INV[e.tipo]||'📊'}</div>
     <div class="txt"><b>${esc(e.nome)}</b><span>${e.tipo||''}${e.corretora?' · '+esc(e.corretora):''} · encerrado ${fd(e.encerradoEm)}</span></div>
-    <div class="val">${sg(+e.lucro||0)}<br><span class="${(+e.lucro||0)>=0?'pos':'neg'}" style="font-size:10.5px">${pc(+e.pct||0)}</span></div></div>`).join('')
+    <div class="val">${sg(+e.lucro||0)}<br><span class="${(+e.lucro||0)>=0?'pos':'neg'}" style="font-size:10.5px">${pc(+e.pct||0)}</span></div>
+    <button onclick="event.stopPropagation();abrir('encEdit','${id}')" title="Editar" aria-label="Editar" style="color:var(--muted);font-size:15px;padding:0 4px 0 8px">✎</button></div>`).join('')
     : '<div class="empty">Nenhum ativo encerrado ainda.</div>';
+}
+function formEncEdit(id){
+  const e=dados.encerrados[id]; if(!e) return '';
+  const nv=x=>(x||x===0)?String(x).replace('.',','):'';
+  const tipos=TIPO_INV.includes(e.tipo)||!e.tipo?TIPO_INV:[e.tipo,...TIPO_INV];
+  return `<h3>Editar ativo encerrado<button onclick="fechar()">×</button></h3>
+  <div class="field"><label>Nome do ativo</label><input id="ee_nome" value="${esc(e.nome)}"></div>
+  <div class="two">
+    <div class="field"><label>Tipo</label><select id="ee_tipo">${tipos.map(t=>`<option ${t===e.tipo?'selected':''}>${t}</option>`).join('')}</select></div>
+    <div class="field"><label>Corretora ou plataforma</label><input id="ee_corr" value="${esc(e.corretora||'')}"></div></div>
+  <div class="two">
+    <div class="field"><label>Início</label><input id="ee_ini" type="date" value="${e.inicio||''}"></div>
+    <div class="field"><label>Encerrado em</label><input id="ee_fim" type="date" value="${e.encerradoEm||''}"></div></div>
+  <div class="two">
+    <div class="field"><label>Total aplicado (custo)</label><input id="ee_apl" inputmode="decimal" value="${nv(e.aplicado)}"></div>
+    <div class="field"><label>Total sacado</label><input id="ee_sac" inputmode="decimal" value="${nv(e.sacado)}"></div></div>
+  <div class="field"><label>Proventos recebidos</label><input id="ee_prov" inputmode="decimal" value="${nv(e.proventos)}"></div>
+  <div class="blabel" style="margin:-2px 0 12px"><span>Lucro e % são recalculados: sacado − custo. Os lançamentos (a entrada "Resgate") não mudam.</span></div>
+  <button class="btn" onclick="salvarEnc('${id}')">Salvar alterações</button>
+  <div style="text-align:center;margin-top:10px"><button onclick="abrir('enc','${id}')" style="color:var(--muted);font-size:13px">Cancelar</button></div>`;
+}
+async function salvarEnc(id){
+  const e=dados.encerrados[id]; if(!e) return;
+  const g=x=>document.getElementById(x).value;
+  const nome=g('ee_nome').trim(); if(!nome){ toast('Informe o nome'); return; }
+  const apl=num(g('ee_apl')), sac=num(g('ee_sac'));
+  if(!(apl>0)){ toast('Informe o total aplicado'); return; }
+  const lucro=r2p(sac-apl), pct=r2p(lucro/apl*100);
+  const corpo={nome,tipo:g('ee_tipo'),corretora:g('ee_corr').trim(),inicio:g('ee_ini'),encerradoEm:g('ee_fim'),aplicado:apl,sacado:sac,lucro,pct,proventos:num(g('ee_prov'))};
+  try{ await api('encerrados','PATCH',corpo,id); await carregar(); toast('Registro atualizado'); abrir('enc',id); }
+  catch(err){ toast('Não deu para salvar.'); }
 }
 function formEnc(id){
   const e=dados.encerrados[id]; if(!e) return '';
@@ -1596,7 +1628,7 @@ function formEnc(id){
   const L=+e.lucro||0, pv=+e.proventos||0;
   const linha=(a,b,c)=>`<div class="blabel" style="margin:0 0 8px"><span>${a}</span><b class="num ${c||''}">${b}</b></div>`;
   const resg=e.resgates? Object.values(e.resgates).sort((a,b)=>a.data.localeCompare(b.data)) : [];
-  return `<h3>${esc(e.nome)}<button onclick="fechar()">×</button></h3>
+  return `<h3>${esc(e.nome)}<span><button onclick="abrir('encEdit','${id}')" title="Editar" aria-label="Editar" style="font-size:17px;margin-right:14px">✎</button><button onclick="fechar()">×</button></span></h3>
   ${linha('Tipo',(e.tipo||'—')+(e.corretora?' · '+esc(e.corretora):''))}
   ${linha('Início',fd(e.inicio))}${linha('Encerrado em',fd(e.encerradoEm))}
   ${linha('Total aplicado (custo)',brl(e.aplicado))}${linha('Total sacado',brl(e.sacado))}
