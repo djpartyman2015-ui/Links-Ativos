@@ -183,9 +183,17 @@ async function dbf(path,opt){
 }
 async function entrarGoogle(){
   const e=document.getElementById('lerr');e.textContent='';
-  try{await authFB.signInWithPopup(new firebase.auth.GoogleAuthProvider())}
-  catch(x){if(x.code!=='auth/popup-closed-by-user')e.textContent='Não foi possível entrar com o Google. Tente novamente.'}
+  const prov=new firebase.auth.GoogleAuthProvider();
+  try{await authFB.signInWithPopup(prov)}
+  catch(x){
+    if(x.code==='auth/popup-closed-by-user'||x.code==='auth/cancelled-popup-request')return;
+    if(x.code==='auth/popup-blocked'||x.code==='auth/operation-not-supported-in-this-environment'){
+      try{await authFB.signInWithRedirect(prov);return}catch(y){x=y}
+    }
+    e.textContent='Não foi possível entrar com o Google ('+(x.code||'erro')+'). Se estiver dentro de outro app (WhatsApp, Instagram), abra no Safari ou Chrome.';
+  }
 }
+if(authFB){authFB.getRedirectResult().catch(x=>{const e=document.getElementById('lerr');if(e)e.textContent='Falha no login ('+(x.code||'erro')+').'})}
 const PAL=['#020b18','#031429','#051d39','#06264a','#08345a','#09416a','#0b4f7a','#0d6188','#107495','#1286a3','#209aae','#2eaeb9','#3cc2c4','#60d1cf','#84e1d9','#a8f0e4'];
 const CCOL=['#3cc2c4','#f5b942','#9b8cff','#ff7a7a','#5be39a','#1286a3','#84e1d9','#c792ea','#ffd27a','#60d1cf','#0b4f7a','#ff9fc2'];
 const DEFCATS=['Moradia','Energia','Água','Internet/Telefone','Cartão de crédito','Cartão de loja','Financiamento','Seguro','Saúde','Educação','Assinaturas','Impostos','Alimentação','Pet','Lazer/Viagem','Outros'];
