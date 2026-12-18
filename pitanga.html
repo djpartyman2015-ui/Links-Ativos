@@ -241,7 +241,6 @@
 <script>
 /* ============================= CONFIG ============================= */
 const DB = "https://pitanga-andrey-default-rtdb.firebaseio.com";
-const FIREBASE_API_KEY = "AIzaSyAX8GryyAY-ySDPKuJms-2993muJWWG71E";
 const BIRTH = "2023-07-05"; // 05/07/2023
 
 /* ============================= UTILS ============================= */
@@ -253,31 +252,117 @@ function daysBetween(a,b){ return Math.round((new Date(b)-new Date(a))/86400000)
 function addDays(iso, days){ const d = new Date(iso+"T00:00:00"); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
 function escapeHtml(s){ return (s||"").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
-let AUTH_TOKEN = null;
-async function ensureAuth(){
-  if(AUTH_TOKEN) return AUTH_TOKEN;
-  try{
-    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${FIREBASE_API_KEY}`, {
-      method:"POST", body: JSON.stringify({returnSecureToken:true})
+/* ====== LOGIN GOOGLE (REST + botão do Google) ====== */
+const FIREBASE_API_KEY = "AIzaSyAX8GryyAY-ySDPKuJms-2993muJWWG71E";
+const GOOGLE_CLIENT_ID = "941642534369-914vel0mk0omgnjkqd099k94tcjch7qm.apps.googleusercontent.com";
+const SESSAO_KEY = 'pitanga_google_refresh';
+const APP_NOME = 'Pitanga';
+let tokenAtual = null, tokenValidade = 0, tokenPendente = null;
+const lerSessao = () => { try { return localStorage.getItem(SESSAO_KEY); } catch(e){ return null; } };
+const gravarSessao = v => { try { v ? localStorage.setItem(SESSAO_KEY, v) : localStorage.removeItem(SESSAO_KEY); } catch(e){} };
+function guardarToken(idToken, refreshToken, segundos){
+  tokenAtual = idToken;
+  tokenValidade = Date.now() + (Number(segundos || 3600) - 60) * 1000;
+  gravarSessao(refreshToken);
+}
+async function renovarToken(rt){
+  try {
+    const r = await fetch(`https://securetoken.googleapis.com/v1/token?key=${FIREBASE_API_KEY}`, {
+      method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'},
+      body:`grant_type=refresh_token&refresh_token=${encodeURIComponent(rt)}`
     });
     const d = await r.json();
-    AUTH_TOKEN = d.idToken || null;
-  }catch(err){ console.error("Erro na autenticação anônima:", err); }
-  return AUTH_TOKEN;
+    if(d.error) return false;
+    guardarToken(d.id_token, d.refresh_token, d.expires_in);
+    return true;
+  } catch(e){ return false; }
 }
-function authQS(){ return AUTH_TOKEN ? `?auth=${AUTH_TOKEN}` : ""; }
+function telaLogin(mensagem){
+  let el = document.getElementById('appLogin');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'appLogin';
+    el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;color:#222;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;font:15px system-ui,sans-serif';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div style="font-size:20px;font-weight:600">${APP_NOME}</div><div>${mensagem}</div><div id="appLoginBotao"></div>`;
+  return el;
+}
+function pedirLogin(mensagem){
+  return new Promise((ok, falha) => {
+    const el = telaLogin(mensagem || 'Entre com a sua conta Google');
+    const montar = () => {
+      google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: async resposta => {
+        try {
+          const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=${FIREBASE_API_KEY}`, {
+            method:'POST',
+            body: JSON.stringify({ postBody:`id_token=${resposta.credential}&providerId=google.com`, requestUri: location.origin, returnIdpCredential:true, returnSecureToken:true })
+          });
+          const d = await r.json();
+          if(d.error) throw new Error(d.error.message);
+          guardarToken(d.idToken, d.refreshToken, d.expiresIn);
+          el.remove();
+          ok();
+        } catch(e) {
+          console.error(e);
+          pedirLogin('Não foi possível entrar (' + (e.message || 'erro') + '). Tente novamente.').then(ok, falha);
+        }
+      }});
+      google.accounts.id.renderButton(document.getElementById('appLoginBotao'), { theme:'outline', size:'large', text:'signin_with', shape:'pill' });
+    };
+    if(window.google && google.accounts){ montar(); return; }
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = montar;
+    s.onerror = () => { el.remove(); falha(new Error('Sem conexão com o Google')); };
+    document.head.appendChild(s);
+  });
+}
+async function obterToken(){
+  if(tokenAtual && Date.now() < tokenValidade) return tokenAtual;
+  tokenPendente = tokenPendente || (async () => {
+    const rt = lerSessao();
+    if(rt && await renovarToken(rt)) return;
+    gravarSessao(null);
+    await pedirLogin();
+  })().finally(() => { tokenPendente = null; });
+  await tokenPendente;
+  return tokenAtual;
+}
+function semAcesso(){
+  const el = telaLogin('Esta conta Google não tem acesso a este app.');
+  const b = document.createElement('button');
+  b.textContent = 'Entrar com outra conta';
+  b.style.cssText = 'padding:10px 18px;border-radius:20px;border:1px solid #888;background:#fff;cursor:pointer';
+  b.onclick = () => { gravarSessao(null); location.reload(); };
+  el.appendChild(b);
+}
+/* fetch autenticado: nunca devolve a resposta de bloqueio como se fosse dado */
+async function fbFetch(url, opcoes){
+  const pedir = async () => {
+    const t = await obterToken();
+    return fetch(url + (url.includes('?') ? '&' : '?') + 'auth=' + t, opcoes);
+  };
+  const negado = r => r.status === 401 || r.status === 403;
+  let r = await pedir();
+  if(negado(r)){ tokenValidade = 0; r = await pedir(); }
+  if(negado(r)){ semAcesso(); throw new Error('Sem acesso ao banco'); }
+  return r;
+}
+
+
 async function fbGet(path){
-  const r = await fetch(`${DB}/${path}.json${authQS()}`);
+  const r = await fbFetch(`${DB}/${path}.json`);
   return r.ok ? r.json() : null;
 }
 async function fbSet(path, data){
-  await fetch(`${DB}/${path}.json${authQS()}`, {method:"PUT", body: JSON.stringify(data)});
+  await fbFetch(`${DB}/${path}.json`, {method:"PUT", body: JSON.stringify(data)});
 }
 async function fbPatch(path, data){
-  await fetch(`${DB}/${path}.json${authQS()}`, {method:"PATCH", body: JSON.stringify(data)});
+  await fbFetch(`${DB}/${path}.json`, {method:"PATCH", body: JSON.stringify(data)});
 }
 async function fbDelete(path){
-  await fetch(`${DB}/${path}.json${authQS()}`, {method:"DELETE"});
+  await fbFetch(`${DB}/${path}.json`, {method:"DELETE"});
 }
 
 /* ============================= LOGIN ============================= */
@@ -537,7 +622,7 @@ async function boot(){
   $("#login-screen").style.display = "none";
   $("#app").style.display = "flex";
   renderNav(user);
-  await ensureAuth();
+  await obterToken();
   DATA = await fbGet("") || {};
   let precisaRecarregar = false;
   if(!DATA._seeded){ await seedIfEmpty(); precisaRecarregar = true; }
