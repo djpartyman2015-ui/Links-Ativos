@@ -1432,9 +1432,10 @@ function mesesFaltando(desde,ate){
     const nomeDest=(dados.contas[g.k]||{}).nome;
     const ini=((dados.contas||{})[g.k]||{}).inicio||'';
     const de=(ini&&ini>desde)?ini:desde;
-    return {k:g.k,nome:(ps.find(x=>x.k===g.k)||ps[0]).nome||nomeDest,qtd:g.qtd,primeiro:[...g.meses].sort()[0],inicio:ini,
+    const sm=((dados.contas||{})[g.k]||{}).semMov||{};
+    return {k:g.k,semMov:Object.keys(sm).filter(m=>sm[m]).sort(),nome:(ps.find(x=>x.k===g.k)||ps[0]).nome||nomeDest,qtd:g.qtd,primeiro:[...g.meses].sort()[0],inicio:ini,
       partes:ps.length>1?ps.map(x=>({...x,manual:!!((dados.contas||{})[x.k]||{}).unir})):[],
-      falta:mesesDe(de).filter(m=>!g.meses.has(m))};
+      falta:mesesDe(de).filter(m=>!g.meses.has(m)&&!sm[m])};
   }).sort((a,b)=>b.qtd-a.qtd);
   return {lista,sem:sem.n};
 }
@@ -1473,6 +1474,16 @@ async function unirConta(k){
   try{ await gravarConta(k,{nome:c.nome,unir:alvo.k}); toast('Cartões unidos'); renderMesesFaltando(); }
   catch(e){ toast('Não deu para unir.'); }
 }
+async function semMovConta(k,m,on){
+  const c=(window._mfContas||{})[k]; if(!c) return;
+  if(on&&!confirm(`Marcar ${rotMes(m)} de "${c.nome}" como fatura zerada (sem lançamentos)?\nO mês deixa de aparecer como faltando.`)) return;
+  try{
+    await api(`contas/${k}/semMov`,'PATCH',{[m]:on?true:null});
+    const at=dados.contas[k]=dados.contas[k]||{}; at.semMov=at.semMov||{};
+    if(on) at.semMov[m]=true; else delete at.semMov[m];
+    toast(on?'Mês marcado como zerado':'Marcação removida'); renderMesesFaltando();
+  }catch(e){ toast('Não deu para salvar.'); }
+}
 async function separarConta(k){
   try{ await gravarConta(k,{unir:null}); toast('Cartão separado'); renderMesesFaltando(); }
   catch(e){ toast('Não deu para separar.'); }
@@ -1486,7 +1497,9 @@ function renderMesesFaltando(){
       <div class="blabel" style="margin:0 0 6px"><span><b>${esc(c.nome)}</b> · ${c.qtd} lançamento${c.qtd>1?'s':''} · primeiro em ${rotMes(c.primeiro)}</span>
         <b class="num ${c.falta.length?'neg':'pos'}">${c.falta.length?c.falta.length+' faltando':'completo'}</b></div>
       ${c.partes.length?`<div class="blabel" style="margin:0 0 6px;flex-wrap:wrap;gap:4px 10px"><span>Inclui: ${c.partes.map(x=>`${esc(x.nome)} (${x.qtd})${x.manual?` <a href="#" onclick="separarConta('${x.k}');return false" style="color:var(--out)">separar</a>`:''}`).join(' · ')}</span></div>`:''}
-      ${c.falta.length?`<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">${c.falta.map(m=>`<span class="tag" style="background:#FBF0E0;color:#8F5310">${rotMes(m)}</span>`).join('')}</div>`:''}
+      ${c.falta.length?`<div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">${c.falta.map(m=>`<button class="tag" title="Tocar para marcar como fatura zerada" onclick="semMovConta('${c.k}','${m}',true)" style="background:#FBF0E0;color:#8F5310;border:0;cursor:pointer">${rotMes(m)}</button>`).join('')}</div>
+      <div class="blabel" style="margin:0 0 6px"><span>Fatura veio zerada? Toque no mês para marcar.</span></div>`:''}
+      ${c.semMov.length?`<div class="blabel" style="margin:0 0 6px;flex-wrap:wrap;gap:4px 8px"><span>Zerados:</span>${c.semMov.map(m=>`<button class="tag" title="Tocar para desmarcar" onclick="semMovConta('${c.k}','${m}',false)" style="background:#E6EEF8;color:#2F6FB5;border:0;cursor:pointer">${rotMes(m)} ✕</button>`).join('')}</div>`:''}
       <div class="blabel" style="margin:0;gap:6px;flex-wrap:wrap"><span>${c.inicio?'Começou em <b>'+rotMes(c.inicio)+'</b>':'Início não definido'}</span>
         <span style="display:flex;gap:6px"><button class="btn ghost sm" style="padding:4px 10px" onclick="definirInicioConta('${c.k}')">${c.inicio?'Alterar início':'Definir início'}</button>
         <button class="btn ghost sm" style="padding:4px 10px" onclick="unirConta('${c.k}')">Unir a outro</button></span></div></div>`).join('')
