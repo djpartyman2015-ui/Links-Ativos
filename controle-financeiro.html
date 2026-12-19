@@ -1024,7 +1024,7 @@ function abrirFatura(){
       <textarea id="fx_txt" placeholder="05/09  IFOOD*RESTAURANTE      89,90&#10;07/09  POSTO IPIRANGA        220,00&#10;08/09  DROGARIA SP 03/06      54,30"></textarea></div>
     <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:-2px 0 10px;cursor:pointer"><input type="checkbox" id="fx_so" style="width:auto;margin:0"> Só preencher a data da compra nos lançamentos que já importei</label>
     <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin:-2px 0 10px;cursor:pointer"><input type="checkbox" id="fx_cada" style="width:auto;margin:0"> Não é fatura (vale-refeição, débito…): usar a data de cada compra</label>
-    <div class="blabel" style="margin:-4px 0 10px"><span>Os lançamentos entram com a data de vencimento acima, não a data de cada compra — ajuste linha a linha se algum precisar de outra data.</span></div>
+    <div class="blabel" style="margin:-4px 0 10px"><span>Os lançamentos entram com a data de vencimento acima, não a data de cada compra — ajuste linha a linha se algum precisar de outra data. Datas futuras entram como "a pagar"; depois de pagar, mude a situação do lançamento.</span></div>
     <button class="btn" onclick="analisar()">Analisar fatura</button>`;
   document.getElementById('sheet').classList.add('on');
 }
@@ -1195,7 +1195,7 @@ async function importarFatura(conta){
     const aprender={};
     for(const r of sel){
       await api('lancamentos','POST',{tipo:r.tipo,valor:r.valor,desc:r.desc,cat:r.cat,
-        data:r.data,conta,pago:true,origem:'fatura',...(r.dataCompra&&r.dataCompra!==r.data?{dataCompra:r.dataCompra}:{})});
+        data:r.data,conta,pago:!(r.data>hojeLocal()),origem:'fatura',...(r.dataCompra&&r.dataCompra!==r.data?{dataCompra:r.dataCompra}:{})});
       if(r.tipo==='despesa') aprender[chaveDic(r.desc)]=r.cat;
     }
     if(Object.keys(aprender).length) await api('dicionario','PATCH',aprender);
