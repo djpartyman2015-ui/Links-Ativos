@@ -225,7 +225,7 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
     <div class="card">
       <h2>Gasto médio por mês<small id="mediaLabel"></small></h2>
       <div id="chartMediaWrap"><canvas id="chartMedia"></canvas></div>
-      <div class="blabel" style="margin-top:8px"><span id="mediaNota"></span></div>
+      <div class="blabel" style="margin-top:8px;gap:8px"><span id="mediaNota"></span><button id="mediaBtn" class="btn ghost sm" style="padding:4px 10px;white-space:nowrap;display:none" onclick="alternarMediaAtual()"></button></div>
     </div>
   </section>
 
@@ -652,6 +652,8 @@ function renderDash(mes){
 
   renderAno();
 }
+let mediaComAtual=false; try{ mediaComAtual=localStorage.getItem('fin_media_atual')==='1'; }catch(e){}
+function alternarMediaAtual(){ mediaComAtual=!mediaComAtual; try{ localStorage.setItem('fin_media_atual',mediaComAtual?'1':'0'); }catch(e){} render(); }
 function renderAno(){
   const ano=ref.getFullYear();
   const anual=lancArray().filter(l=>l.data&&l.data.slice(0,4)===String(ano));
@@ -681,12 +683,15 @@ function renderAno(){
   const mIni=gs.length?Math.min(...gs.map(l=>+l.data.slice(5,7))):1;
   const hj=hojeLocal(), mAtual=hj.slice(0,4)===String(ano)?+hj.slice(5,7):13;
   let mFim=mAtual===13?12:mAtual-1; if(mFim<mIni) mFim=Math.min(mIni,mAtual===13?12:mAtual);
+  const temAndamento=mAtual!==13&&mAtual>mIni;               /* há um mês em andamento além do primeiro */
+  if(temAndamento&&mediaComAtual) mFim=mAtual;
   const nMeses=Math.max(1,mFim-mIni+1);
   const base=anual.filter(l=>{ const m=+l.data.slice(5,7); return m>=mIni&&m<=mFim; });
   const medias=Object.entries(gastoPorCat(base)).filter(([,v])=>v>0).map(([c,v])=>[c,v/nMeses]).sort((a,b)=>b[1]-a[1]);
   const mTot=medias.reduce((s,[,v])=>s+v,0), mMax=medias.length?medias[0][1]:0;
   document.getElementById('mediaLabel').textContent = mTot? 'média '+brlc(mTot)+'/mês' : '';
-  document.getElementById('mediaNota').textContent = gs.length? `Média de ${nMeses} ${nMeses>1?'meses':'mês'} (${NM[mIni-1]}${mFim>mIni?'–'+NM[mFim-1]:''}/${String(ano).slice(2)})${mAtual!==13&&mFim<mAtual?'; o mês em andamento não entra':''}.` : 'Sem gastos neste ano.';
+  document.getElementById('mediaNota').textContent = gs.length? `Média de ${nMeses} ${nMeses>1?'meses':'mês'} (${NM[mIni-1]}${mFim>mIni?'–'+NM[mFim-1]:''}/${String(ano).slice(2)})${mAtual!==13&&mFim<mAtual?'; o mês em andamento não entra':(mAtual!==13&&mFim===mAtual&&temAndamento?'; inclui o mês em andamento (parcial)':'')}.` : 'Sem gastos neste ano.';
+  const mb=document.getElementById('mediaBtn'); mb.style.display=(gs.length&&temAndamento)?'':'none'; mb.textContent=mediaComAtual?'Só meses fechados':'Incluir mês atual';
   document.getElementById('chartMediaWrap').style.height = Math.max(160, medias.length*30) + 'px';
   desenhar('chartMedia','bar',{
     labels: medias.map(x=>x[0]),
