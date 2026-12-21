@@ -169,6 +169,11 @@
   .overlay{position:fixed;inset:0;background:rgba(38,42,46,.45);display:none;align-items:center;justify-content:center;z-index:50;padding:16px;}
   .overlay.open{display:flex;}
   .modal{background:#fff;border-radius:16px;padding:24px 26px;width:100%;max-width:440px;box-shadow:var(--shadow);max-height:88vh;overflow:auto;}
+  .modal.photo-modal{max-width:98vw;width:98vw;height:94vh;max-height:94vh;padding:10px;display:flex;flex-direction:column;background:#111;}
+  .photo-zoom-wrap{flex:1;min-height:0;overflow:hidden;border-radius:10px;position:relative;touch-action:none;background:#111;display:flex;align-items:center;justify-content:center;}
+  .photo-zoom-wrap img{max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;will-change:transform;cursor:zoom-in;}
+  .photo-zoom-hint{color:#fff9;font-size:12px;text-align:center;padding:8px 4px 2px;}
+  .photo-modal .modal-actions{margin-top:10px;}
   .modal h3{margin:0 0 16px;color:var(--steel-dark);}
   .field{margin-bottom:13px;}
   .field label{display:block;font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:5px;text-transform:uppercase;letter-spacing:.04em;}
@@ -789,11 +794,88 @@ async function uploadPhotoTo(path, file, maxDim=480, quality=.82){
 }
 function showPhoto(src){
   if(!src) return;
-  $("#modal-box").innerHTML = `
-    <div style="text-align:center;"><img src="${src}" style="max-width:100%;border-radius:10px;display:block;margin:0 auto;"></div>
+  const box = $("#modal-box");
+  box.classList.add("photo-modal");
+  box.innerHTML = `
+    <div class="photo-zoom-wrap" id="photo-zoom-wrap">
+      <img id="photo-zoom-img" src="${src}">
+    </div>
+    <div class="photo-zoom-hint">Toque 2x ou belisque para dar zoom · arraste para mover</div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Fechar</button></div>
   `;
   $("#overlay").classList.add("open");
+  setupPhotoZoom($("#photo-zoom-wrap"), $("#photo-zoom-img"));
+}
+function setupPhotoZoom(wrap, img){
+  let scale=1, panX=0, panY=0;
+  let pinchStartDist=0, pinchStartScale=1;
+  let dragging=false, dragStartX=0, dragStartY=0, startPanX=0, startPanY=0;
+  let lastTap=0;
+  function apply(){ img.style.transform = `translate(${panX}px,${panY}px) scale(${scale})`; img.style.cursor = scale>1 ? "grab" : "zoom-in"; }
+  function clampScale(s){ return Math.min(6, Math.max(1, s)); }
+  function reset(){ scale=1; panX=0; panY=0; apply(); }
+  function dist(t0,t1){ return Math.hypot(t0.clientX-t1.clientX, t0.clientY-t1.clientY); }
+  function zoomAt(clientX, clientY, newScale){
+    const rect = wrap.getBoundingClientRect();
+    const cx = clientX - rect.left - rect.width/2;
+    const cy = clientY - rect.top - rect.height/2;
+    const ratio = newScale/scale;
+    panX = cx - (cx - panX)*ratio;
+    panY = cy - (cy - panY)*ratio;
+    scale = newScale;
+    apply();
+  }
+  wrap.addEventListener("touchstart", (e)=>{
+    if(e.touches.length===2){
+      pinchStartDist = dist(e.touches[0], e.touches[1]);
+      pinchStartScale = scale;
+    } else if(e.touches.length===1){
+      const now = Date.now();
+      if(now - lastTap < 300){
+        if(scale>1) reset(); else zoomAt(e.touches[0].clientX, e.touches[0].clientY, 2.5);
+      }
+      lastTap = now;
+      dragging = scale>1;
+      dragStartX = e.touches[0].clientX; dragStartY = e.touches[0].clientY;
+      startPanX = panX; startPanY = panY;
+    }
+  }, {passive:true});
+  wrap.addEventListener("touchmove", (e)=>{
+    if(e.touches.length===2){
+      e.preventDefault();
+      const d = dist(e.touches[0], e.touches[1]);
+      const newScale = clampScale(pinchStartScale * (d/pinchStartDist));
+      const mx = (e.touches[0].clientX + e.touches[1].clientX)/2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY)/2;
+      zoomAt(mx, my, newScale);
+    } else if(e.touches.length===1 && dragging){
+      e.preventDefault();
+      panX = startPanX + (e.touches[0].clientX - dragStartX);
+      panY = startPanY + (e.touches[0].clientY - dragStartY);
+      apply();
+    }
+  }, {passive:false});
+  wrap.addEventListener("touchend", ()=>{ dragging=false; });
+  wrap.addEventListener("dblclick", (e)=>{
+    if(scale>1) reset(); else zoomAt(e.clientX, e.clientY, 2.5);
+  });
+  wrap.addEventListener("wheel", (e)=>{
+    e.preventDefault();
+    const newScale = clampScale(scale - e.deltaY*0.01);
+    zoomAt(e.clientX, e.clientY, newScale);
+  }, {passive:false});
+  wrap.addEventListener("mousedown", (e)=>{
+    if(scale<=1) return;
+    dragging=true; dragStartX=e.clientX; dragStartY=e.clientY; startPanX=panX; startPanY=panY;
+  });
+  window.addEventListener("mousemove", (e)=>{
+    if(!dragging) return;
+    panX = startPanX + (e.clientX - dragStartX);
+    panY = startPanY + (e.clientY - dragStartY);
+    apply();
+  });
+  window.addEventListener("mouseup", ()=>{ dragging=false; });
+  apply();
 }
 
 async function handlePhotoChange(ev){
@@ -1237,7 +1319,7 @@ function openForm(key, id){
   `;
   $("#overlay").classList.add("open");
 }
-function closeModal(){ $("#overlay").classList.remove("open"); }
+function closeModal(){ $("#overlay").classList.remove("open"); $("#modal-box").classList.remove("photo-modal"); }
 
 async function saveForm(key, id){
   const cfg = COLLECTIONS[key];
