@@ -132,6 +132,30 @@
   }
   .toast.show{opacity:1;}
   .hidden{display:none !important;}
+  /* Roleta de desafios */
+  .wheel-wrap{position:relative; width:100%; max-width:340px; margin:6px auto 0;}
+  .wheel-wrap canvas{width:100%; height:auto; display:block; filter:drop-shadow(0 0 22px rgba(255,46,154,.35));}
+  .wheel-pointer{
+    position:absolute; top:-6px; left:50%; transform:translateX(-50%);
+    width:0;height:0; border-left:14px solid transparent; border-right:14px solid transparent;
+    border-top:26px solid var(--gold); filter:drop-shadow(0 2px 4px rgba(0,0,0,.6)); z-index:2;
+  }
+  .challenge-result{
+    text-align:center; margin-top:16px; padding:16px; border-radius:14px;
+    background:rgba(255,200,87,.08); border:1px dashed rgba(255,200,87,.45);
+  }
+  .challenge-result .big{font-size:44px; line-height:1;}
+  .challenge-result .txt{font-family:'Bebas Neue'; font-size:26px; letter-spacing:.5px; margin-top:8px; color:var(--gold); line-height:1.15;}
+  .challenge-result.pop{animation:popIn .55s cubic-bezier(.2,1.6,.4,1);}
+  @keyframes popIn{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+  .challenge-banner{
+    margin-top:14px; padding:12px; border-radius:12px; text-align:center;
+    background:linear-gradient(135deg,rgba(255,46,154,.2),rgba(255,200,87,.15));
+    border:1px solid rgba(255,200,87,.4); font-size:14px;
+  }
+  .challenge-banner b{color:var(--gold); font-family:'Bebas Neue'; font-size:20px; letter-spacing:.5px; display:block; margin-top:2px;}
+  .chal-chip{display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; padding:7px 10px; border-radius:8px; background:rgba(0,0,0,.2); margin-top:5px;}
+  .mute-btn{float:right; cursor:pointer; font-size:20px; user-select:none;}
   .hist-item{display:flex; justify-content:space-between; align-items:center; padding:10px 12px; background:rgba(0,0,0,.2); border-radius:10px; margin-top:8px; cursor:pointer; font-size:13px;}
   .hist-item .win{color:var(--gold); font-size:12px;}
 </style>
@@ -200,12 +224,39 @@
         <div style="font-size:11px;color:var(--lilac-dim)">MÉDIA DOS JURADOS</div>
       </div>
       <div class="judges-list" id="live-judges"></div>
+      <div id="live-challenge"></div>
+      <button class="btn btn-gold" onclick="openRoulette()">🎡 Roleta de desafios</button>
       <button class="btn btn-primary" onclick="nextSinger()">Próximo(a) ⏭</button>
       <button class="btn btn-ghost" onclick="finishEdition()">🏆 Encerrar e revelar ranking</button>
     </div>
     <div class="card">
       <label>Fila</label>
       <div id="live-queue"></div>
+    </div>
+  </div>
+
+  <!-- ROLETA -->
+  <div id="view-roulette" class="hidden">
+    <div class="card">
+      <span class="mute-btn" id="mute-btn" onclick="toggleMute()">🔊</span>
+      <label>Desafio para</label>
+      <div class="now-singing" id="rl-singer" style="font-size:28px;text-align:left">—</div>
+      <div class="wheel-wrap">
+        <div class="wheel-pointer"></div>
+        <canvas id="wheel" width="680" height="680"></canvas>
+      </div>
+      <button class="btn btn-primary" id="spin-btn" onclick="spinWheel()">🎡 GIRAR!</button>
+      <div id="rl-result"></div>
+      <button class="btn btn-ghost" onclick="closeRoulette()">‹ voltar ao palco</button>
+    </div>
+    <div class="card">
+      <label>Adicionar desafio próprio</label>
+      <div class="row">
+        <input id="ch-emoji" placeholder="😎" style="max-width:70px">
+        <input id="ch-text" placeholder="Ex: cante com o nariz tampado">
+      </div>
+      <button class="btn btn-cyan" onclick="addCustomChallenge()">+ Colocar na roleta</button>
+      <div id="ch-custom-list"></div>
     </div>
   </div>
 
@@ -228,6 +279,7 @@
       <input type="range" id="jv-slider" min="0" max="10" step="0.1" value="5" oninput="updateScoreReadout()">
       <button class="btn btn-gold" id="jv-submit" onclick="submitScore()">Dar nota 🌟</button>
       <div id="jv-status" style="text-align:center;font-size:12px;color:var(--cyan);margin-top:10px"></div>
+      <div id="jv-challenge"></div>
     </div>
   </div>
 
@@ -305,7 +357,7 @@ function toast(msg){
 })();
 
 // ---------- Views ----------
-const VIEWS=['setup','home','admin-setup','admin-queue','admin-live','judge-join','judge-vote','ranking'];
+const VIEWS=['setup','home','admin-setup','admin-queue','admin-live','roulette','judge-join','judge-vote','ranking'];
 function showView(v){
   VIEWS.forEach(x=>document.getElementById('view-'+x).classList.add('hidden'));
   document.getElementById('view-'+v).classList.remove('hidden');
@@ -404,6 +456,7 @@ async function pollAdminLive(){
   const cur = singers[ed.currentSingerId];
   document.getElementById('live-singer').textContent = cur ? cur.name : '—';
   document.getElementById('live-song').textContent = cur ? cur.song : '—';
+  document.getElementById('live-challenge').innerHTML = challengeHTML(ed);
 
   const scores = await fbGet(`videoke/editions/${editionId}/scores/${ed.currentSingerId}`) || {};
   const judges = await fbGet(`videoke/editions/${editionId}/judges`) || {};
@@ -456,6 +509,189 @@ function editionId_forRanking_and_clear(){
   localStorage.removeItem('videoke_admin_edition');
   editionId = null;
   showView('ranking'); loadRanking(id);
+}
+
+// ---------- ROLETA DE DESAFIOS ----------
+const DEFAULT_CHALLENGES = [
+  {e:'🎤', s:'Qualquer', t:'Escolha alguém pra cantar QUALQUER música com você'},
+  {e:'🤠', s:'Sertanejo',       t:'Escolha alguém pra cantar um SERTANEJO com você'},
+  {e:'🇺🇸', s:'Inglês',         t:'Escolha alguém pra cantar uma música em INGLÊS com você'},
+  {e:'🥁', s:'Pagode',          t:'Escolha alguém pra cantar um PAGODE com você'},
+  {e:'🎸', s:'Rock nacional',   t:'Cante um ROCK nacional — a plateia escolhe qual'},
+  {e:'🕺', s:'Anos 80',         t:'Cante uma música dos ANOS 80 dançando'},
+  {e:'🙈', s:'Olhos fechados',  t:'Cante a música inteira de OLHOS FECHADOS'},
+  {e:'🎭', s:'Imitação',        t:'Cante IMITANDO um artista famoso'},
+  {e:'⚔️', s:'Duelo',           t:'DUELO: escolha um rival e cantem a mesma música'},
+  {e:'💘', s:'Dedicatória',     t:'Dedique a música a alguém e cante olhando pra pessoa'},
+  {e:'🐭', s:'Voz de desenho',  t:'Cante com VOZ DE DESENHO ANIMADO'},
+  {e:'🌎', s:'Outro idioma',    t:'Cante em ESPANHOL ou outro idioma'},
+  {e:'🎶', s:'MPB',             t:'Cante um clássico da MPB'},
+  {e:'👯', s:'Backing vocal',   t:'Escolha 2 pessoas pra fazer BACKING VOCAL'},
+  {e:'😈', s:'Plateia manda',   t:'A plateia escolhe a música que você vai cantar'},
+  {e:'🔥', s:'Passe livre',     t:'PASSE LIVRE! Cante o que quiser, sem desafio'}
+];
+const WHEEL_COLORS = ['#FF2E9A','#7B3FE4','#3EF2C6','#FFC857'];
+let customChallenges = JSON.parse(localStorage.getItem('videoke_custom_ch') || '[]');
+let wheelRotation = 0, spinning = false, muted = false, audioCtx = null;
+let rouletteSinger = null;
+
+function allChallenges(){ return DEFAULT_CHALLENGES.concat(customChallenges); }
+
+function getAudio(){
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state==='suspended') audioCtx.resume();
+  return audioCtx;
+}
+function beep(freq, dur, type='square', vol=0.06, delay=0){
+  if(muted) return;
+  const ctx = getAudio(); if(!ctx) return;
+  const t0 = ctx.currentTime + delay;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t0);
+  g.gain.setValueAtTime(vol, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  o.connect(g); g.connect(ctx.destination);
+  o.start(t0); o.stop(t0+dur+0.02);
+}
+function tickSound(){ beep(900+Math.random()*120, 0.04, 'square', 0.05); }
+function winSound(){
+  // fanfarra: arpejo ascendente + acorde final
+  [523,659,784,1047].forEach((f,i)=>beep(f, 0.18, 'triangle', 0.14, i*0.12));
+  [523,659,784,1047].forEach(f=>beep(f, 0.7, 'sawtooth', 0.05, 0.5));
+}
+function toggleMute(){
+  muted = !muted;
+  document.getElementById('mute-btn').textContent = muted ? '🔇' : '🔊';
+}
+
+function drawWheel(){
+  const cv = document.getElementById('wheel'); if(!cv) return;
+  const ctx = cv.getContext('2d');
+  const list = allChallenges(), n = list.length, arc = 2*Math.PI/n;
+  const R = cv.width/2;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.save();
+  ctx.translate(R,R); ctx.rotate(wheelRotation);
+  list.forEach((c,i)=>{
+    const a0 = i*arc, a1 = a0+arc;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.arc(0,0,R-8,a0,a1); ctx.closePath();
+    ctx.fillStyle = WHEEL_COLORS[i%WHEEL_COLORS.length]; ctx.fill();
+    ctx.strokeStyle = '#0B0714'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.save();
+    ctx.rotate(a0+arc/2);
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const dark = (i%WHEEL_COLORS.length)>=2;
+    ctx.fillStyle = dark ? '#1B0E36' : '#fff';
+    ctx.font = '700 26px Inter, sans-serif';
+    ctx.fillText(c.s, R-70, 0);
+    ctx.font = '40px sans-serif';
+    ctx.fillText(c.e, R-24, 2);
+    ctx.restore();
+  });
+  ctx.restore();
+  // cubo central
+  ctx.beginPath(); ctx.arc(R,R,46,0,2*Math.PI);
+  ctx.fillStyle='#1B0E36'; ctx.fill();
+  ctx.lineWidth=6; ctx.strokeStyle='#FFC857'; ctx.stroke();
+  ctx.font='40px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillStyle='#fff'; ctx.fillText('🎤',R,R+2);
+}
+
+function indexAtPointer(){
+  const n = allChallenges().length, arc = 2*Math.PI/n;
+  let ang = (-Math.PI/2 - wheelRotation) % (2*Math.PI);
+  if(ang<0) ang += 2*Math.PI;
+  return Math.floor(ang/arc) % n;
+}
+
+async function openRoulette(){
+  const ed = await fbGet('videoke/editions/'+editionId);
+  const singers = await fbGet(`videoke/editions/${editionId}/singers`) || {};
+  rouletteSinger = ed && singers[ed.currentSingerId] ? {id:ed.currentSingerId, name:singers[ed.currentSingerId].name} : null;
+  document.getElementById('rl-singer').textContent = rouletteSinger ? rouletteSinger.name : '—';
+  document.getElementById('rl-result').innerHTML = '';
+  showView('roulette');
+  renderCustomList();
+  drawWheel();
+}
+function closeRoulette(){
+  if(spinning) return;
+  showView('admin-live'); pollAdminLive();
+}
+
+function spinWheel(){
+  if(spinning) return;
+  getAudio();
+  spinning = true;
+  const btn = document.getElementById('spin-btn');
+  btn.disabled = true; btn.textContent = 'Girando…';
+  document.getElementById('rl-result').innerHTML = '';
+
+  const start = wheelRotation;
+  const total = (5 + Math.random()*3) * 2*Math.PI + Math.random()*2*Math.PI;
+  const dur = 5200 + Math.random()*1200;
+  const t0 = performance.now();
+  let lastIdx = indexAtPointer();
+
+  function frame(now){
+    const p = Math.min((now-t0)/dur, 1);
+    const ease = 1 - Math.pow(1-p, 4);          // desacelera no final
+    wheelRotation = start + total*ease;
+    const idx = indexAtPointer();
+    if(idx !== lastIdx){ tickSound(); lastIdx = idx; }
+    drawWheel();
+    if(p<1){ requestAnimationFrame(frame); }
+    else { finishSpin(idx); }
+  }
+  requestAnimationFrame(frame);
+}
+
+async function finishSpin(idx){
+  spinning = false;
+  const btn = document.getElementById('spin-btn');
+  btn.disabled = false; btn.textContent = '🎡 GIRAR DE NOVO';
+  const c = allChallenges()[idx];
+  winSound();
+  if(navigator.vibrate) navigator.vibrate([120,60,200]);
+  const who = rouletteSinger ? `<div style="font-size:12px;color:var(--lilac-dim);margin-bottom:6px">${rouletteSinger.name}, seu desafio é:</div>` : '';
+  const el = document.getElementById('rl-result');
+  el.innerHTML = `<div class="challenge-result pop">${who}<div class="big">${c.e}</div><div class="txt">${c.t}</div></div>`;
+  // publica para os jurados verem
+  if(editionId && rouletteSinger){
+    await fbUpdate(`videoke/editions/${editionId}`, {challenge:{e:c.e, t:c.t, singerId:rouletteSinger.id, singer:rouletteSinger.name, ts:Date.now()}});
+  }
+}
+
+function addCustomChallenge(){
+  const t = document.getElementById('ch-text').value.trim();
+  const e = document.getElementById('ch-emoji').value.trim() || '✨';
+  if(!t){ toast('Escreva o desafio'); return; }
+  if(allChallenges().length >= 24){ toast('Máximo de 24 desafios na roleta'); return; }
+  const short = t.length>16 ? t.slice(0,15).trim()+'…' : t;
+  customChallenges.push({e, s:short, t});
+  localStorage.setItem('videoke_custom_ch', JSON.stringify(customChallenges));
+  document.getElementById('ch-text').value=''; document.getElementById('ch-emoji').value='';
+  renderCustomList(); drawWheel();
+}
+function delCustomChallenge(i){
+  customChallenges.splice(i,1);
+  localStorage.setItem('videoke_custom_ch', JSON.stringify(customChallenges));
+  renderCustomList(); drawWheel();
+}
+function renderCustomList(){
+  const el = document.getElementById('ch-custom-list');
+  el.innerHTML = customChallenges.length ? '' : '<p class="empty">Nenhum desafio próprio ainda</p>';
+  customChallenges.forEach((c,i)=>{
+    const d = document.createElement('div'); d.className='chal-chip';
+    d.innerHTML = `<span>${c.e} ${c.t}</span><span class="del" onclick="delCustomChallenge(${i})">✕</span>`;
+    el.appendChild(d);
+  });
+}
+
+function challengeHTML(ed, label){
+  if(!ed || !ed.challenge || ed.challenge.singerId !== ed.currentSingerId) return '';
+  const c = ed.challenge;
+  return `<div class="challenge-banner">${c.e} ${label||'Desafio'} de ${c.singer}:<b>${c.t}</b></div>`;
 }
 
 // ---------- RANKING ----------
@@ -548,6 +784,7 @@ async function pollJudgeVote(){
   const cur = singers[ed.currentSingerId];
   document.getElementById('jv-singer').textContent = cur? cur.name : 'Aguardando o palco…';
   document.getElementById('jv-song').textContent = cur? cur.song : '';
+  document.getElementById('jv-challenge').innerHTML = challengeHTML(ed);
 
   const btn = document.getElementById('jv-submit');
   const statusEl = document.getElementById('jv-status');
