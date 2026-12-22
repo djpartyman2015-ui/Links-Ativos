@@ -328,6 +328,10 @@ nav button[aria-pressed="true"] svg{stroke-width:2.4}
         <div id="listaInv"></div>
       </div>
     </div>
+    <div class="card" id="recCard">
+      <h2>Recuperação<span><button onclick="abrir('rec')">nova</button></span></h2>
+      <div id="recLista"></div>
+    </div>
   </section>
 
   <section id="tab-lim" class="hide">
@@ -404,7 +408,7 @@ const SEED = {
 const IGNORAR = /PAGAMENTO EFETUADO|PAGAMENTO RECEBIDO|PGTO\.? DEBITO|PAGTO|SALDO ANTERIOR|SALDO FINAL|TOTAL DA FATURA|TOTAL FATURA|LIMITE (TOTAL|DISPON)|VENCIMENTO|FATURA ANTERIOR|CREDITO ROTATIVO|DEMAIS LANCAMENTOS/i;
 const MESES = {JAN:1,FEV:2,MAR:3,ABR:4,MAI:5,JUN:6,JUL:7,AGO:8,SET:9,OUT:10,NOV:11,DEZ:12};
 
-let dados = {lancamentos:{},metas:{},investimentos:{},limites:{},dicionario:{},snapshots:{},encerrados:{},contas:{}};
+let dados = {lancamentos:{},metas:{},investimentos:{},limites:{},dicionario:{},snapshots:{},encerrados:{},contas:{},recuperacoes:{}};
 let ref = new Date(); ref.setDate(1);
 let aba='dash', charts={}, token=null, revisao=[];
 
@@ -464,8 +468,8 @@ async function api(no,metodo='GET',corpo=null,id='',retry=true){
 }
 async function carregar(){
   try{
-    const [l,m,i,li,dic,sn,enc,ctas]=await Promise.all([api('lancamentos'),api('metas'),api('investimentos'),api('limites'),api('dicionario'),api('snapshots'),api('encerrados').catch(()=>null),api('contas').catch(()=>null)]);
-    dados={lancamentos:l||{},metas:m||{},investimentos:i||{},limites:li||{},dicionario:dic||{},snapshots:sn||{},encerrados:enc||{},contas:ctas||{}};
+    const [l,m,i,li,dic,sn,enc,ctas,rcs]=await Promise.all([api('lancamentos'),api('metas'),api('investimentos'),api('limites'),api('dicionario'),api('snapshots'),api('encerrados').catch(()=>null),api('contas').catch(()=>null),api('recuperacoes').catch(()=>null)]);
+    dados={lancamentos:l||{},metas:m||{},investimentos:i||{},limites:li||{},dicionario:dic||{},snapshots:sn||{},encerrados:enc||{},contas:ctas||{},recuperacoes:rcs||{}};
     await sincronizarProventos();
     montarFiltro(); render(); migrarDatasCompra();
     salvarSnapshot().then(()=>{ if(aba==='inv') render(); });
@@ -495,8 +499,11 @@ async function salvarSnapshot(){
   const rendT=r2(atu-apl+RZ.lucro), baseP=apl+RZ.custo;
   const snap={aplicado:apl, atual:atu, rend:rendT, pct:baseP?r2(rendT/baseP*100):0};
   if(RZ.lucro||RZ.custo){ snap.real=RZ.lucro; snap.custoReal=RZ.custo; }
+  /* por ativo [aplicado, atual]: base da aba Recuperação (valorização de cada ativo desde o início) */
+  const pa={}; Object.entries(dados.investimentos).forEach(([id,i])=>{ pa[id]=[r2(+i.aplicado||0),r2(+i.atual||0)]; });
+  if(Object.keys(pa).length) snap.ativos=pa;
   const k=hojeLocal(), ant=dados.snapshots[k];
-  if(ant && ant.aplicado===snap.aplicado && ant.atual===snap.atual && ant.rend===snap.rend) return;
+  if(ant && ant.aplicado===snap.aplicado && ant.atual===snap.atual && ant.rend===snap.rend && JSON.stringify(ant.ativos||{})===JSON.stringify(snap.ativos||{})) return;
   try{ await api('snapshots','PUT',snap,k); dados.snapshots[k]=snap; }catch(e){}
 }
 async function salvar(no,obj,id){
@@ -855,6 +862,7 @@ function renderInv(){
   renderProventos(ivs);
   renderEncerrados();
   renderVencimentos(ivs);
+  renderRecuperacao();
 
   const porTipo={}; ivs.forEach(([,i])=>porTipo[i.tipo]=(porTipo[i.tipo]||0)+(+i.atual||0));
   const ord=Object.entries(porTipo).sort((a,b)=>b[1]-a[1]);
@@ -1242,7 +1250,7 @@ function exportarCSV(){
 function fechar(){ document.getElementById('sheet').classList.remove('on'); }
 function abrir(tipo,id){
   document.getElementById('sheetBody').innerHTML =
-    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):tipo==='enc'?formEnc(id):tipo==='encEdit'?formEncEdit(id):formLim(id);
+    tipo==='lanc'?formLanc(id):tipo==='meta'?formMeta(id):tipo==='inv'?formInv(id):tipo==='enc'?formEnc(id):tipo==='encEdit'?formEncEdit(id):tipo==='rec'?formRec(id):formLim(id);
   document.getElementById('sheet').classList.add('on');
 }
 function formLanc(id){
@@ -1620,6 +1628,7 @@ async function encerrarAtivo(id){
   if(!confirm(`Encerrar ${i.nome}?\nAplicado: ${brl(custo)}\nSacado: ${brl(sacado)}\nResultado: ${lucro>=0?'+':'−'}${brl(Math.abs(lucro))} (${pct>=0?'+':'−'}${Math.abs(pct).toFixed(2).replace('.',',')}%)`)) return;
   const reg={nome:i.nome||'',tipo:i.tipo||'',corretora:i.corretora||'',inicio:i.inicio||'',encerradoEm:data,aplicado:custo,sacado,lucro,pct,proventos:+i.proventos||0};
   if(i.resgates) reg.resgates=i.resgates;
+  if(i.historicoProventos) reg.historicoProventos=i.historicoProventos;
   try{
     await api('encerrados','PUT',reg,id);
     await api('investimentos','DELETE',null,id);
@@ -2213,6 +2222,27 @@ async function exportarExcel(){
     const nt=s.addRow([]); const nr=s.addRow(['Resultado realizado: sacado − custo (inclui resgates parciais anteriores do ativo). Proventos ficam à parte e entram só na última coluna.']);
     nr.getCell(1).font={italic:true,color:{argb:CINZA},size:10};
   }
+  const recL=Object.values(dados.recuperacoes||{}).sort((a,b)=>(a.criadoEm||'').localeCompare(b.criadoEm||''));
+  if(recL.length){
+    const s=wb.addWorksheet('Recuperação',{views:[{state:'frozen',ySplit:1,showGridLines:false}],properties:{tabColor:{argb:'FFB0801F'}}});
+    s.columns=[30,13,16,16,18,16,16,16,12].map(width=>({width}));
+    cabec(s.addRow(['Meta','Início','Valor a recuperar','Proventos','Juros e valorização','Lucro realizado','Recuperado','Falta','% recuperado']),[2],[1]);
+    const calc=recL.map(r=>calcRec(r));
+    calc.forEach((c,j)=>{ const r=j+2;
+      const row=s.addRow([recL[j].nome||'',dt(c.ini)||null,c.valor,c.provTot,c.valoriz,c.dReal,{formula:`D${r}+E${r}+F${r}`,result:c.recNow},{formula:`MAX(0,C${r}-G${r})`,result:c.falta},{formula:`IF(C${r}=0,0,G${r}/C${r})`,result:c.valor?c.recNow/c.valor:0}]);
+      row.height=19;
+      row.eachCell({includeEmpty:true},(cl,col)=>{ cl.border=borda; if(j%2) cl.fill=fill(ZEBRA);
+        cl.alignment={vertical:'middle',horizontal:col===1?'left':(col===2?'center':'right')};
+        cl.numFmt=col===2?DT:(col===9?P:(col>=3?R:'General')); });
+    });
+    const n2=recL.length+1; corRegras(s,`G2:G${n2}`);
+    s.autoFilter=`A1:I${n2}`;
+    s.addRow([]); const nr=s.addRow(['Recuperado = proventos + juros e valorização + lucro realizado, contados desde a data de início de cada meta.']);
+    nr.getCell(1).font={italic:true,color:{argb:CINZA},size:10};
+    const ev=[]; calc.forEach((c,j)=>c.pts.forEach(p=>ev.push([recL[j].nome||'',dt(p.d),p.v])));
+    if(ev.length){ s.addRow([]); const h=s.addRow(['Evolução do acumulado','Data','Recuperado']); cabec(h,[2],[1]);
+      ev.forEach((l,k)=>{ const row=s.addRow(l); row.eachCell({includeEmpty:true},(cl,col)=>{ cl.border=borda; cl.alignment={horizontal:col===1?'left':(col===2?'center':'right')}; if(col===2) cl.numFmt=DT; if(col===3) cl.numFmt=R; }); }); }
+  }
   const sn=Object.entries(dados.snapshots||{}).sort((x,y)=>x[0].localeCompare(y[0]));
   if(sn.length){
     const s=wb.addWorksheet('Evolução',{views:[{state:'frozen',ySplit:1,showGridLines:false}],properties:{tabColor:{argb:'FF2F6FB5'}}});
@@ -2278,6 +2308,117 @@ function gravarLim(id){
   fechar();
 }
 
+/* ==================== RECUPERAÇÃO ==================== */
+/* recuperado = proventos recebidos desde o início + variação do rendimento total (juros, valorização e lucro realizado) desde o início */
+function calcRec(r){
+  const hoje=hojeLocal(), hojeD=new Date(hoje+'T12:00'), ini=r.inicio||hoje, valor=+r.valor||0;
+  const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const sn=Object.entries(dados.snapshots||{}).sort((a,b)=>a[0].localeCompare(b[0]));
+  const rendDe=v=>v.rend!=null?+v.rend:((+v.atual||0)-(+v.aplicado||0)+(+v.real||0));
+  const ivs=Object.values(dados.investimentos||{}), RZ=realizadoTotal();
+  const rendNow=r2p(ivs.reduce((s,i)=>s+(+i.atual||0)-(+i.aplicado||0),0)+RZ.lucro);
+  let base=null; sn.forEach(([k,v])=>{ if(k<ini) base=[k,v]; });
+  let aprox=false;
+  if(!base&&sn.length){ base=sn[0]; aprox=base[0]>ini; }
+  const rend0=base?rendDe(base[1]):rendNow, real0=base?(+base[1].real||0):RZ.lucro;
+  if(!base) aprox=true;
+  const prov=[];
+  Object.entries(dados.investimentos||{}).forEach(([id,i])=>Object.values(i.historicoProventos||{}).forEach(h=>{ if(h.data&&h.data>=ini) prov.push({d:h.data,v:+h.valor||0,id}); }));
+  Object.values(dados.encerrados||{}).forEach(e=>{
+    if(e.historicoProventos) Object.values(e.historicoProventos).forEach(h=>{ if(h.data&&h.data>=ini) prov.push({d:h.data,v:+h.valor||0,id:null}); });
+    else if((+e.proventos||0)>0&&(e.encerradoEm||'')>=ini) prov.push({d:e.encerradoEm,v:+e.proventos,id:null});
+  });
+  const provAte=d=>r2p(prov.filter(p=>p.d<=d).reduce((s,p)=>s+p.v,0));
+  const futuro=ini>hoje;
+  const dRend=futuro?0:r2p(rendNow-rend0), dReal=futuro?0:r2p(RZ.lucro-real0);
+  const provTot=futuro?0:provAte(hoje), valoriz=r2p(dRend-dReal), recNow=r2p(dRend+provTot);
+  /* série acumulada (fechamentos diários desde o início + hoje ao vivo) */
+  const pts=[]; if(!futuro){ if(ini<hoje) pts.push({d:ini,v:0});
+    sn.forEach(([k,v])=>{ if(k>ini&&k<hoje) pts.push({d:k,v:r2p(rendDe(v)-rend0+provAte(k))}); });
+    pts.push({d:hoje,v:recNow}); }
+  const atingiu=(recNow>=valor&&valor>0)?(pts.find(p=>p.v>=valor)||{}).d||hoje:null;
+  /* ritmo dos últimos 30 dias */
+  let ritmo=null; const d30=ymd(new Date(hojeD.getTime()-30*864e5));
+  if(pts.length>1){ let ref=pts[0]; pts.forEach(p=>{ if(p.d<=d30) ref=p; });
+    const dias=Math.round((hojeD-new Date(ref.d+'T12:00'))/864e5);
+    if(dias>=7) ritmo=r2p((recNow-ref.v)/dias*30); }
+  const falta=Math.max(0,r2p(valor-recNow));
+  let prev=null; if(!atingiu&&ritmo>0&&falta>0){ const dd=falta/(ritmo/30); prev={dias:dd,data:dd<3650?ymd(new Date(hojeD.getTime()+dd*864e5)):null}; }
+  /* ativos que mais contribuíram */
+  let bA=null; sn.forEach(([k,v])=>{ if(v.ativos&&k<ini) bA=[k,v]; }); if(!bA) bA=sn.find(([k,v])=>v.ativos)||null;
+  const top=futuro?[]:Object.entries(dados.investimentos||{}).map(([id,i])=>{
+    const g=(+i.atual||0)-(+i.aplicado||0); let g0=0; if(bA){ const a=bA[1].ativos[id]; g0=a?((+a[1]||0)-(+a[0]||0)):0; }
+    const pv=prov.filter(p=>p.id===id&&p.d<=hoje).reduce((s,p)=>s+p.v,0);
+    return {nome:i.nome||'',v:r2p((bA?g-g0:0)+pv)};
+  }).filter(x=>x.v!==0).sort((a,b)=>b.v-a.v).slice(0,3);
+  return {ini,valor,recNow,provTot,valoriz,dReal,falta,pct:valor?recNow/valor*100:0,pts,ritmo,prev,top,aprox,baseK:base?base[0]:null,atingiu,futuro,semAtivos:!bA};
+}
+function renderRecuperacao(){
+  const el=document.getElementById('recLista'); if(!el) return;
+  const rs=Object.entries(dados.recuperacoes||{}).sort((a,b)=>(a[1].criadoEm||'').localeCompare(b[1].criadoEm||''));
+  Object.keys(charts).filter(k=>k.startsWith('chartRec_')).forEach(k=>{ try{ charts[k].destroy(); }catch(e){} delete charts[k]; });
+  if(!rs.length){ el.innerHTML='<div class="empty"><b>Nenhuma recuperação</b>Toque em "nova", informe o valor que quer recuperar e a data de início: o app soma proventos, juros e valorização a partir dela.</div>'; return; }
+  const sg=v=>(v>=0?'+':'−')+brl(Math.abs(v)), fd=d=>d?new Date(d+'T12:00').toLocaleDateString('pt-BR'):'—';
+  const cor=v=>v>=0?'pos':'neg';
+  const desenhos=[];
+  el.innerHTML=rs.map(([id,r],n)=>{
+    const c=calcRec(r), p=Math.max(0,Math.min(100,c.pct));
+    const bar=c.atingiu?'var(--in)':(c.pct>=50?'var(--brand)':'var(--warn)');
+    const chip=(t,v)=>`<div style="flex:1;min-width:92px;background:var(--soft);border-radius:10px;padding:7px 9px"><div style="font-size:10.5px;color:var(--muted)">${t}</div><b class="num ${cor(v)}" style="font-size:12.5px">${sg(v)}</b></div>`;
+    let linhas=[];
+    if(c.futuro) linhas.push(`Começa em ${fd(c.ini)}.`);
+    else if(c.atingiu) linhas.push(`<b class="pos">✓ Recuperado</b> em ${fd(c.atingiu)}.`);
+    else linhas.push(`Faltam <b>${brl(c.falta)}</b> · desde ${fd(c.ini)}.`);
+    if(!c.futuro){
+      if(c.ritmo==null) linhas.push('Ritmo: aguardando 7 dias de dados.');
+      else linhas.push(`Ritmo dos últimos 30 dias: <b class="${cor(c.ritmo)}">${sg(c.ritmo)}/mês</b>`+(c.prev?(c.prev.data?` · previsão: <b>${fd(c.prev.data)}</b> (~${c.prev.dias<45?Math.round(c.prev.dias)+' dias':(c.prev.dias/30).toFixed(1).replace('.',',')+' meses'})`:' · previsão: mais de 10 anos'):(c.atingiu?'':' · sem previsão com este ritmo')));
+    }
+    if(c.aprox&&!c.futuro) linhas.push(`<span style="color:var(--warn)">Histórico diário só desde ${fd(c.baseK)}; o início foi antes disso, então o rendimento conta a partir daí.</span>`);
+    const top=c.top.length?`<div style="margin-top:8px;font-size:12px"><div style="color:var(--muted);margin-bottom:3px">Quem mais contribuiu${c.semAtivos?' (só proventos por enquanto — a valorização por ativo passa a contar a partir dos próximos fechamentos)':''}</div>${c.top.map(t=>`<div class="blabel" style="margin:0 0 2px"><span>${esc(t.nome)}</span><b class="num ${cor(t.v)}">${sg(t.v)}</b></div>`).join('')}</div>`:'';
+    if(c.pts.length>1) desenhos.push([id,c]);
+    return `<div style="padding:12px 0;${n?'border-top:1px solid var(--line)':''}">
+      <div class="blabel" style="margin:0"><b style="color:var(--ink);font-size:14px">${esc(r.nome||'Recuperação')}</b><button onclick="abrir('rec','${id}')" title="Editar" aria-label="Editar" style="color:var(--muted);font-size:15px">✎</button></div>
+      <div style="margin-top:4px"><b class="num ${cor(c.recNow)}" style="font-size:20px">${sg(c.recNow)}</b> <span style="color:var(--muted);font-size:12.5px">de ${brl(c.valor)} · ${c.pct.toFixed(1).replace('.',',')}%</span></div>
+      <div class="bar" style="height:8px"><i style="width:${p}%;background:${bar}"></i></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${chip('Proventos',c.provTot)}${chip('Juros e valorização',c.valoriz)}${chip('Lucro realizado',c.dReal)}</div>
+      <div style="margin-top:8px;font-size:12.5px;line-height:1.5">${linhas.join('<br>')}</div>
+      ${top}
+      ${c.pts.length>1?`<div style="height:90px;margin-top:10px"><canvas id="chartRec_${id}"></canvas></div>`:''}
+    </div>`;
+  }).join('');
+  desenhos.forEach(([id,c])=>{
+    const cv=document.getElementById('chartRec_'+id); if(!cv) return;
+    const meta=c.valor;
+    desenhar('chartRec_'+id,'line',{labels:c.pts.map(p=>p.d.slice(8,10)+'/'+p.d.slice(5,7)),
+      datasets:[{data:c.pts.map(p=>p.v),borderColor:'#0D7A62',backgroundColor:'rgba(13,122,98,.10)',fill:true,tension:.3,pointRadius:2,borderWidth:2},
+                {data:c.pts.map(()=>meta),borderColor:'#B0801F',borderDash:[4,4],pointRadius:0,borderWidth:1,fill:false}]},
+      {plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>x.datasetIndex?` Meta ${brl(x.raw)}`:` ${brl(x.raw)}`}}},
+       scales:{x:{ticks:{maxTicksLimit:4,font:{size:9}},grid:{display:false}},y:{ticks:{maxTicksLimit:3,font:{size:9},callback:v=>brlc(v)},grid:{color:'#EBEFF4'}}}});
+  });
+}
+function formRec(id){
+  const r=id?dados.recuperacoes[id]:{nome:'',valor:'',inicio:hojeLocal()};
+  if(!r) return '';
+  return `<h3>${id?'Editar recuperação':'Nova recuperação'}<button onclick="fechar()">×</button></h3>
+  <div class="field"><label>Nome</label><input id="rc_nome" value="${esc(r.nome||'')}" placeholder="Ex.: Recuperar o valor X"></div>
+  <div class="two">
+    <div class="field"><label>Valor a recuperar (R$)</label><input id="rc_valor" inputmode="decimal" value="${r.valor?String(r.valor).replace('.',','):''}" placeholder="0,00"></div>
+    <div class="field"><label>Data de início</label><input id="rc_ini" type="date" value="${r.inicio||hojeLocal()}"></div></div>
+  <div class="blabel" style="margin:-2px 0 12px"><span>Conta só o que vier a partir da data de início: proventos recebidos + juros, valorização e lucros realizados da carteira.</span></div>
+  <button class="btn" onclick="salvarRec('${id||''}')">${id?'Salvar alterações':'Criar recuperação'}</button>
+  ${id?`<div style="text-align:center;margin-top:14px"><button class="del" onclick="excluir('recuperacoes','${id}')">Excluir recuperação</button></div>`:''}`;
+}
+async function salvarRec(id){
+  const g=x=>document.getElementById(x).value;
+  const nome=g('rc_nome').trim(), valor=num(g('rc_valor')), inicio=g('rc_ini')||hojeLocal();
+  if(!nome){ toast('Informe o nome'); return; }
+  if(!(valor>0)){ toast('Informe o valor a recuperar'); return; }
+  try{
+    if(id) await api('recuperacoes','PATCH',{nome,valor,inicio},id);
+    else await api('recuperacoes','POST',{nome,valor,inicio,criadoEm:new Date().toISOString()});
+    fechar(); await carregar(); toast(id?'Alterações salvas':'Recuperação criada');
+  }catch(e){ toast('Não deu para salvar.'); }
+}
 /* ==================== INÍCIO ==================== */
 /* Cards da aba Investir: clique no título recolhe/expande; o estado fica salvo neste aparelho */
 (function(){
